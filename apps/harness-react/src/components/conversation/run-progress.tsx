@@ -1,7 +1,8 @@
-import { ArrowUpRight, Bot, Check, ChevronRight, CircleAlert, FilePlus2, FileText, FolderOpen, Globe2, LoaderCircle, Monitor, Pencil, Search, Square, TerminalSquare, Wrench, X } from 'lucide-react'
+import { ArrowUpRight, Bot, Check, ChevronRight, CircleAlert, FilePlus2, FileText, FolderOpen, Globe2, ImagePlus, LoaderCircle, Monitor, Pencil, Search, Square, TerminalSquare, Wrench } from 'lucide-react'
 import * as Collapsible from '@radix-ui/react-collapsible'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { HarnessRunActivity, HarnessRunSummary, HarnessSubtask, ToolCallRecord } from '../../../../../src/config/harness'
+import { isHarnessImageMediaType } from '../../../../../src/config/harness'
 import { cn } from '../../lib/utils'
 import { completedOperationCount } from './conversation-model'
 import { useMiraConversationDetail, useMiraToolFilePath } from './MiraConversationDetails'
@@ -12,6 +13,7 @@ import { miraToolDiffStats } from '../../lib/tool-diff'
 import { isMiraExplorationTool } from '../../lib/tool-exploration'
 import { MiraToolFileChip } from './MiraToolFileChip'
 import { miraCommandExecutionStatus, miraRecordedCommand } from '../../lib/mira-command-presentation'
+import { MiraAttachmentPreview } from '../composer/MiraAttachmentPreview'
 
 const ROLE_LABELS: Record<HarnessSubtask['role'], string> = { explorer: '探索', reviewer: '审查', tester: '测试', implementer: '实现' }
 const SUBTASK_STATUS: Partial<Record<HarnessSubtask['status'], string>> = {
@@ -186,7 +188,7 @@ export function ToolRecord({ tool, onOpenFile, onOpenCommand, hideIcon = false }
       {lightweight ? <Collapsible.Trigger asChild><button type="button" className="mira-tool-record-action" data-tool-record-toggle aria-label={`${expanded ? '收起' : '查看'}${toolLabel}调用记录`} title={`${expanded ? '收起' : '查看'}调用记录`}><ChevronRight size={14} className="mira-tool-chevron" aria-hidden="true" /></button></Collapsible.Trigger> : <ChevronRight size={16} className="mira-tool-chevron" aria-hidden="true" />}
     </div>
   return <Collapsible.Root className="mira-tool-record" open={expanded} onOpenChange={setExpanded} data-tool-call-id={tool.id} data-tool-status={status}>
-    {tool.tool === 'generate_image' && status === 'running' && <div className="mira-generated-image-loading" role="status"><div className="mira-generated-image-skeleton" /><span>正在生成图片…</span></div>}
+    {tool.tool === 'generate_image' && status === 'running' && <GeneratedImageLoading />}
     {lightweight ? summary : <Collapsible.Trigger asChild>{summary}</Collapsible.Trigger>}
     {tool.tool === 'generate_image' && tool.image && <ImageToolPreview image={tool.image} />}
     {expanded && <Collapsible.Content className="mira-tool-content">{tool.tool === 'bash' ? <MiraToolCommand key={JSON.stringify([tool.runId, tool.id])} tool={tool} /> : <>
@@ -200,8 +202,14 @@ export function ToolRecord({ tool, onOpenFile, onOpenCommand, hideIcon = false }
   </Collapsible.Root>
 }
 
-export function ImageToolPreview({ image }: { image: NonNullable<ToolCallRecord['image']> }) {
+export function ImageToolPreview({ image, onLoad, onError }: { image: NonNullable<ToolCallRecord['image']>; onLoad?: () => void; onError?: () => void }) {
   const [open, setOpen] = useState(false)
   const source = `data:${image.mediaType};base64,${image.content}`
-  return <><button type="button" className="mira-generated-image-card" aria-label="预览生成的图片" onClick={() => setOpen(true)}><img src={source} alt="生成的图片" /></button>{open && <div className="mira-generated-image-lightbox" role="dialog" aria-label="生成图片预览" onClick={() => setOpen(false)}><button type="button" aria-label="关闭图片预览" onClick={event => { event.stopPropagation(); setOpen(false) }}><X size={18} /></button><img src={source} alt="生成的图片" onClick={event => event.stopPropagation()} /></div>}</>
+  const path = image.path || 'generated-image'
+  const attachment = useMemo(() => ({ path, name: path.split(/[\\/]/).pop() || '生成的图片', content: image.content, mediaType: isHarnessImageMediaType(image.mediaType) ? image.mediaType : undefined }), [path, image.content, image.mediaType])
+  return <><button type="button" className="mira-generated-image-card" aria-label="预览生成的图片" onClick={() => setOpen(true)}><img src={source} alt="生成的图片" onLoad={onLoad} onError={onError} /></button><MiraAttachmentPreview attachment={open ? attachment : undefined} onClose={() => setOpen(false)} /></>
+}
+
+export function GeneratedImageLoading({ processing = false }: { processing?: boolean }) {
+  return <div className="mira-generated-image-loading" role="status"><span>{processing ? '图片已生成，正在处理…' : '正在生成图片…'}</span><div className="mira-generated-image-skeleton"><ImagePlus size={25} aria-hidden="true" /><span>{processing ? '处理中' : '生成中'}</span><div className="mira-generated-image-progress" aria-hidden="true"><div /></div></div></div>
 }

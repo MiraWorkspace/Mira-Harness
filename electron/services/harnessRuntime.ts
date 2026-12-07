@@ -1598,7 +1598,8 @@ export class HarnessRuntime {
             const result = await tool.execute(providerCallId, args, signal, publishOutput)
             const output = signal?.aborted && options.subtaskId ? undefined : publicOutput(result)
             const status = signal?.aborted ? 'cancelled' : result?.isError ? 'failed' : 'ok'
-            updatePublic(id, { status, ...(output ? { output } : {}), ...(status === 'failed' ? { error: output?.text || '工具执行失败' } : status === 'cancelled' ? { error: '运行已停止' } : {}), completedAt: Date.now() })
+            const image = tool.name === 'generate_image' && status === 'ok' ? result?.image : undefined
+            updatePublic(id, { status, ...(output ? { output } : {}), ...(image ? { image } : {}), ...(status === 'failed' ? { error: output?.text || '工具执行失败' } : status === 'cancelled' ? { error: '运行已停止' } : {}), completedAt: Date.now() })
             return result
           } catch (error) {
             const state = publicStates.get(id)

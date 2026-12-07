@@ -16,6 +16,20 @@ import { MiraMarkdownCode } from './MiraStreamingCode'
 // 流式管线：streamdown（CJK 断行 + shiki 代码高亮）。
 // 两种状态共用 Worker 高亮缓存；完成态继续保留引用角标与代码复制按钮。
 const staticMarkdown = new MarkdownIt({ html: false, breaks: true, linkify: true })
+export function messageImageFiles(content: string, directory?: string) {
+  if (!directory) return []
+  const root = directory.replace(/\\/g, '/').replace(/\/$/, '')
+  const files = new Set<string>()
+  for (const block of staticMarkdown.parse(content, {})) for (const token of block.children ?? []) {
+    const href = token.type === 'link_open' ? token.attrGet('href') : token.type === 'image' ? token.attrGet('src') : undefined
+    if (typeof href !== 'string' || !href) continue
+    const link = miraMessageLink(href, directory)
+    if (link?.kind !== 'file' || !/\.(?:png|jpe?g|webp|gif|apng|avif|bmp|ico)$/i.test(link.target)) continue
+    const inside = /^[a-z]:/i.test(root) ? link.target.toLowerCase().startsWith(root.toLowerCase() + '/') : link.target.startsWith(root + '/')
+    if (inside) files.add(link.target.slice(root.length + 1))
+  }
+  return [...files]
+}
 staticMarkdown.renderer.rules.table_open = () => '<div class="markdown-table-scroll" tabindex="0" role="region" aria-label="表格"><table>\n'
 staticMarkdown.renderer.rules.table_close = () => '</table></div>\n'
 const validateMarkdownLink = staticMarkdown.validateLink.bind(staticMarkdown)
@@ -34,6 +48,8 @@ const defaultLinkOpen = staticMarkdown.renderer.rules.link_open ?? ((tokens, ind
 staticMarkdown.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
   const link = miraMessageLink(String(tokens[index].attrGet('href') || ''), typeof env?.directory === 'string' ? env.directory : undefined)
   if (link?.kind !== 'file') return defaultLinkOpen(tokens, index, options, env, renderer)
+  const root = typeof env?.directory === 'string' ? env.directory.replace(/\\/g, '/').replace(/\/$/, '') : ''
+  if (root && (env?.hiddenImagePaths as string[] | undefined)?.includes(link.target.slice(root.length + 1)) && link.target.toLowerCase().startsWith(root.toLowerCase() + '/')) tokens[index].attrSet('hidden', '')
   tokens[index].attrJoin('class', 'mira-message-file-link')
   return defaultLinkOpen(tokens, index, options, env, renderer) + `<img src="${staticMarkdown.utils.escapeHtml(miraFileTreeIcon(link.target))}" width="16" height="16" alt="" aria-hidden="true" />`
 }
@@ -111,7 +127,7 @@ function useInkText(content: string, streaming?: boolean) {
   return streaming && content.startsWith(shown) ? shown : content
 }
 
-export const renderCompletedMarkdown = (content: string, sources?: HarnessSource[], highlights?: Map<string, MiraHighlightResult>, directory?: string) => staticMarkdown.render(content, { sources, highlights, directory })
+export const renderCompletedMarkdown = (content: string, sources?: HarnessSource[], highlights?: Map<string, MiraHighlightResult>, directory?: string, hiddenImagePaths?: string[]) => staticMarkdown.render(content, { sources, highlights, directory, hiddenImagePaths })
 export async function prepareMarkdownHighlights(content: string, signal?: AbortSignal) {
   signal?.throwIfAborted()
   const fences = staticMarkdown.parse(content, {}).filter(token => token.type === 'fence')
@@ -134,7 +150,7 @@ export async function prepareMarkdownHighlights(content: string, signal?: AbortS
   return new Map(blocks)
 }
 
-export function MessageMarkdown({ content, sources, streaming, directory, onOpenLink }: { content: string; sources?: HarnessSource[]; streaming?: boolean; directory?: string; onOpenLink?: (url: string) => void }) {
+export function MessageMarkdown({ content, sources, streaming, directory, onOpenLink, hiddenImagePaths }: { content: string; sources?: HarnessSource[]; streaming?: boolean; directory?: string; onOpenLink?: (url: string) => void; hiddenImagePaths?: string[] }) {
   const conversation = useContext(MiraConversationContext)
   const inkText = useInkText(content, streaming)
   const linkDirectory = directory ?? conversation.session?.workingDirectory
@@ -168,16 +184,16 @@ export function MessageMarkdown({ content, sources, streaming, directory, onOpen
   return <div className="min-w-0" onClickCapture={handleLink} onAuxClickCapture={handleLink}>
     {streaming ? <div className="message-markdown mira-streaming-ink size-full text-ui-base leading-[1.75] tracking-wide [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
       <Streamdown mode="streaming" parseIncompleteMarkdown components={streamdownComponents} rehypePlugins={messageRehypePlugins} urlTransform={href => miraMessageLink(href, directory ?? conversation.session?.workingDirectory) ? href : ''} plugins={streamdownPlugins} shikiTheme={miraCodeThemes} animated={streamingInk} isAnimating>{inkText}</Streamdown>
-    </div> : <StaticMarkdown content={content} sources={sources} directory={linkDirectory} />}
+    </div> : <StaticMarkdown content={content} sources={sources} directory={linkDirectory} hiddenImagePaths={hiddenImagePaths} />}
   </div>
 }
 
-function StaticMarkdown({ content, sources, directory }: { content: string; sources?: HarnessSource[]; directory?: string }) {
+function StaticMarkdown({ content, sources, directory, hiddenImagePaths }: { content: string; sources?: HarnessSource[]; directory?: string; hiddenImagePaths?: string[] }) {
   const [highlighted, setHighlighted] = useState<{ content: string; blocks: Map<string, MiraHighlightResult> }>()
   const [highlightFailure, setHighlightFailure] = useState<string>()
   const [retry, setRetry] = useState(0)
   const highlightVersion = useRef(0)
-  const html = useMemo(() => renderCompletedMarkdown(content, sources, highlighted?.content === content ? highlighted.blocks : undefined, directory), [content, sources, highlighted, directory])
+  const html = useMemo(() => renderCompletedMarkdown(content, sources, highlighted?.content === content ? highlighted.blocks : undefined, directory, hiddenImagePaths), [content, sources, highlighted, directory, hiddenImagePaths])
   useEffect(() => {
     const cancellation = new AbortController()
     const version = ++highlightVersion.current

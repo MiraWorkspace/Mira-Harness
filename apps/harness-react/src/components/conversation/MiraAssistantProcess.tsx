@@ -1,15 +1,24 @@
 import { formatConversationWorkDuration } from '../../lib/conversation-work-duration'
 import * as Collapsible from '@radix-ui/react-collapsible'
 import { ArrowUpRight, ChevronRight, CircleAlert } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react'
 import { MIRA_REVEAL_PROCESS, miraAssistantProcess } from '../../lib/mira-assistant-process'
 import { taskFindTargetKey } from '../../lib/conversation-find'
 import { AssistantMessageParts } from './AssistantMessageParts'
 import { useMiraConversationDetail } from './MiraConversationDetails'
+import { MiraConversationContext } from './MiraConversationMessages'
+import { messageImageFiles } from './markdown'
+import { GeneratedImageLoading, ImageToolPreview } from './run-progress'
+import type { ToolCallRecord } from '../../../../../src/config/harness'
 
 export function MiraAssistantProcess(props: ComponentProps<typeof AssistantMessageParts> & { onOpenProgress?: () => void; waitingForApproval?: boolean }) {
   const { message, streaming = false, permission, toolsById, rendererId = message.id } = props
   const { work, reply, waiting, needsAttention } = miraAssistantProcess(message, toolsById)
+  const imageTools = work.flatMap(part => part.type === 'tool' ? [toolsById.get(part.toolCallId)] : []).filter((tool): tool is ToolCallRecord => Boolean(tool && tool.tool === 'generate_image' && (!message.runId || !tool.runId || tool.runId === message.runId) && tool.status === 'ok'))
+  const conversation = useContext(MiraConversationContext)
+  const imagePaths = imageTools.length && !streaming ? messageImageFiles(reply.map(part => part.type === 'text' ? part.text : '').join('\n'), conversation.session?.workingDirectory) : []
+  const [decoded, setDecoded] = useState<{ messageId: string; paths: string[] }>({ messageId: message.id, paths: [] })
+  const hiddenImagePaths = decoded.messageId === message.id ? decoded.paths : []
   const [savedOpen, saveOpen] = useMiraConversationDetail(JSON.stringify(['process', rendererId]))
   const mustShow = Boolean(streaming || !reply.length || permission || needsAttention || message.interrupted || message.run?.status === 'failed' || message.run?.status === 'stopped')
   const open = mustShow || savedOpen
@@ -59,7 +68,23 @@ export function MiraAssistantProcess(props: ComponentProps<typeof AssistantMessa
       <span>{label}</span>{elapsed}
       {props.onOpenProgress && <button type="button" className="mira-message-action" aria-label="查看调用轨迹" onClick={props.onOpenProgress}><ArrowUpRight size={14} aria-hidden="true" /></button>}
     </div>}
-    {reply.length > 0 && <AssistantMessageParts {...props} message={{ ...message, parts: reply }} />}
+    {reply.length > 0 && <AssistantMessageParts {...props} message={{ ...message, parts: reply }} hiddenImagePaths={hiddenImagePaths} />}
+    {!streaming && reply.length > 0 && imageTools.length > 0 && (imagePaths.length ? imagePaths.map(path => <FinalImage key={path} path={path} onDecode={ok => setDecoded(previous => { const paths = previous.messageId === message.id ? previous.paths : []; return { messageId: message.id, paths: ok ? [...new Set([...paths, path])] : paths.filter(item => item !== path) } })} />) : imageTools.filter(tool => tool.image).map(tool => <ImageToolPreview key={tool.id} image={tool.image!} />))}
     {message.run?.error && <p className="mira-tool-error" role="alert">{message.run.error}</p>}
   </div>
+}
+
+function FinalImage({ path, onDecode }: { path: string; onDecode: (ok: boolean) => void }) {
+  const { controller, sessionId, active } = useContext(MiraConversationContext)
+  const [result, setResult] = useState<{ path: string; image?: NonNullable<ToolCallRecord['image']>; error?: string }>()
+  useEffect(() => {
+    if (!sessionId || !active) return
+    let current = true
+    setResult(undefined)
+    void controller.readImageFor(sessionId, path).then(image => { if (current) setResult({ path, image: { content: image.dataBase64, mediaType: image.mediaType, path } }) }).catch(() => { if (current) setResult({ path, error: '图片预览加载失败，可通过文件链接打开。' }) })
+    return () => { current = false }
+  }, [controller, sessionId, active, path])
+  if (!result || result.path !== path) return <GeneratedImageLoading processing />
+  if (result.error) return <p className="mira-tool-error" role="alert">{result.error}</p>
+  return <ImageToolPreview image={result.image!} onLoad={() => onDecode(true)} onError={() => onDecode(false)} />
 }

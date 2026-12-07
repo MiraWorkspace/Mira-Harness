@@ -55,6 +55,20 @@ function setup(mcpManager: { getTools: () => any[] } = { getTools: () => [] }) {
 }
 
 describe('authoritative ordered Harness message parts', () => {
+  it('persists and publishes the generated image before the terminal tool event', async () => {
+    const f = setup()
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ data: [{ b64_json: 'aW1hZ2U=' }] }), { status: 200 }))
+    const provider = { id: 'images', name: 'Images', endpoint: 'https://example.test/v1', protocol: 'openai-completions', providerKey: 'custom', models: [], enabled: true, authMode: 'api-key' }
+    const model = { id: 'image-model', enabled: true, modelType: 'image' }
+    const registry = (f.runtime as any).tools(f.sender, f.sessionId, { runId: 'image-run', imageGeneration: { provider, model, apiKey: 'key' } })
+    const result = await registry.tools.find((tool: any) => tool.name === 'generate_image').execute('call', { prompt: 'test' })
+    registry.settleTool('call', 'generate_image', { prompt: 'test' }, result, false, false)
+    const record = f.database.harness.getSession(f.sessionId).toolCalls.find(tool => tool.tool === 'generate_image')!
+    expect(record.status).toBe('ok')
+    expect(record.image).toMatchObject({ content: 'aW1hZ2U=', mediaType: 'image/png' })
+    expect(f.events.some(event => event.type === 'tool-call' && event.payload.image?.content === 'aW1hZ2U=')).toBe(true)
+  })
+
   it('persists the admitted model identity through live activities and the settled reply without adding a model prompt', async () => {
     const f = setup(), model = { providerId: 'p', providerName: 'Test', modelId: 'test' }
     vi.spyOn(Agent.prototype, 'prompt').mockImplementation(async function (this: Agent) {
