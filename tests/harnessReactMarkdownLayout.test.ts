@@ -31,6 +31,11 @@ it('keeps tables local to the real assistant reply during streaming, completion 
       expect(item.tableOverflow, JSON.stringify(item)).toBe(true)
       expect(item.tableScrolled, JSON.stringify(item)).toBe(true)
       expect(item.codeScrolled, JSON.stringify(item)).toBe(true)
+      expect(item.tableActions, JSON.stringify(item)).toEqual(['复制表格', '展开表格'])
+      expect(item.dialogOpened, JSON.stringify(item)).toBe(true)
+      expect(item.dialogClosed, JSON.stringify(item)).toBe(true)
+      expect(item.focusRestored, JSON.stringify(item)).toBe(true)
+      expect(item.copyFeedback, JSON.stringify(item)).toEqual({ label: '已复制表格', checkVisible: true, copyHidden: true, tooltip: '"已复制表格"' })
     }
   } finally { await rm(directory, { recursive: true, force: true }) }
 }, 30000)
@@ -59,6 +64,10 @@ window.renderMode=mode=>{
 window.renderMode('streaming')
 window.theme=dark=>applyHostTheme(document.getElementById('root'),{theme:dark?'dark':'light'})
 window.measure=()=>{const row=document.querySelector('.message-row'),markdown=row.querySelector('.message-markdown'),paragraphs=[...markdown.querySelectorAll('p')],table=markdown.querySelector('table'),scroll=row.querySelector('.markdown-table-scroll')||table.parentElement,code=markdown.querySelector('[data-streamdown="code-block-body"]')||markdown.querySelector('pre');scroll.scrollLeft=100;code.scrollLeft=100;return {availableWidth:document.querySelector('.mira-message-column').clientWidth-40,contentWidth:markdown.getBoundingClientRect().width,paragraphCount:paragraphs.length,paragraphWidth:Math.max(...paragraphs.map(p=>p.getBoundingClientRect().width)),paragraphHeight:Math.min(...paragraphs.map(p=>p.getBoundingClientRect().height)),conversationOverflow:row.scrollWidth>row.clientWidth+1,tableOverflow:scroll.scrollWidth>scroll.clientWidth,tableScrolled:scroll.scrollLeft>0,codeScrolled:code.scrollLeft>0}}
+window.tableActions=()=>[...document.querySelectorAll('.markdown-table-actions button')].map(button=>button.getAttribute('aria-label'))
+Element.prototype.requestFullscreen=()=>Promise.reject(new Error('Disallowed by permissions policy'))
+Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } })
+window.copyFeedback=async()=>{const b=document.querySelector('[data-table-action="copy"]');b.click();await new Promise(r=>setTimeout(r,10));return {label:b.getAttribute('aria-label'),checkVisible:getComputedStyle(b.querySelector('.markdown-table-check-icon')).display!=='none',copyHidden:getComputedStyle(b.querySelector('.markdown-table-copy-icon')).display==='none',tooltip:getComputedStyle(b,'::after').content}}
 `
 
 const main = `
@@ -76,7 +85,17 @@ app.whenReady().then(async()=>{
     for(const dark of [false,true])for(const width of [840,560])for(const mode of ['streaming','completed','history']){
       await window.webContents.executeJavaScript('window.renderMode('+JSON.stringify(mode)+');window.theme('+dark+');document.querySelector(".mira-message-column").style.width="'+width+'px"')
       await new Promise(resolve=>setTimeout(resolve,60))
-      measurements.push({dark,width,mode,...await window.webContents.executeJavaScript('window.measure()')})
+      const measurement = await window.webContents.executeJavaScript('window.measure()')
+      const tableActions = await window.webContents.executeJavaScript('window.tableActions()')
+      const copyFeedback = await window.webContents.executeJavaScript('window.copyFeedback()')
+      await window.webContents.executeJavaScript('document.querySelector("[aria-label=展开表格]").click()')
+      await new Promise(resolve=>setTimeout(resolve,60))
+      const dialogOpened = await window.webContents.executeJavaScript('Boolean(document.querySelector("[role=dialog] [aria-label=展开的表格] table"))')
+      await window.webContents.executeJavaScript('document.querySelector("[aria-label=关闭表格预览]").click()')
+      await new Promise(resolve=>setTimeout(resolve,60))
+      const dialogClosed = await window.webContents.executeJavaScript('!document.querySelector("[role=dialog]")')
+      const focusRestored = await window.webContents.executeJavaScript('document.activeElement?.getAttribute("aria-label")==="展开表格"')
+      measurements.push({dark,width,mode,...measurement,tableActions,dialogOpened,dialogClosed,focusRestored,copyFeedback})
       if(process.env.MIRA_MARKDOWN_CAPTURE_DIR && mode==='completed'){
         fs.mkdirSync(process.env.MIRA_MARKDOWN_CAPTURE_DIR,{recursive:true})
         fs.writeFileSync(path.join(process.env.MIRA_MARKDOWN_CAPTURE_DIR,(dark?'dark':'light')+'-'+width+'.png'),(await window.webContents.capturePage()).toPNG())

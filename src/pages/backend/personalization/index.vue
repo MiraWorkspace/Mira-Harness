@@ -54,11 +54,11 @@
       <div class="section-heading"><div class="section-heading__title"><h2 id="tone-heading">回复语气</h2><SettingsTooltip content="选择 Mira 回复的默认语气。" placement="right" :trigger="['hover', 'focus']" :show-after="200" :popper-style="{ maxWidth: '320px' }"><button type="button" class="section-info" aria-label="查看回复语气说明"><AppIcon name="lucide:info" /></button></SettingsTooltip></div></div>
       <div class="settings-list">
         <div class="settings-row">
-          <div class="settings-row__copy"><span class="settings-row__label">Mira 回复语气</span><span class="settings-row__hint">轻松模式更自然亲切；专业模式更清晰、克制、结构化。</span></div>
-          <div class="assistant-tone-picker" role="group" aria-label="Mira 回复语气"><button type="button" :aria-pressed="assistantTone === 'casual'" :disabled="Boolean(preferenceSaving)" @click="setAssistantTone('casual')">轻松</button><button type="button" :aria-pressed="assistantTone === 'professional'" :disabled="Boolean(preferenceSaving)" @click="setAssistantTone('professional')">专业</button></div>
+          <div class="settings-row__copy"><span class="settings-row__label">Mira 回复语气</span><span class="settings-row__hint">{{ toneOptions.find(option => option.value === assistantTone)?.description }}</span></div>
+          <el-select class="assistant-tone-picker" :model-value="assistantTone" :disabled="Boolean(preferenceSaving)" aria-label="Mira 回复语气" @update:model-value="setAssistantTone"><el-option v-for="option in toneOptions" :key="option.value" :label="option.label" :value="option.value" /></el-select>
         </div>
       </div>
-      <p class="tone-note"><AppIcon name="lucide:info" />并非所有模型都支持个性设置。可在自定义指令中调整 Mira 的行为和语气。</p>
+      <p class="tone-note"><AppIcon name="lucide:info" />设置在下一轮回复生效，效果因模型和对话内容而异。也可在自定义指令中调整 Mira 的行为和语气。</p>
     </section>
   </SettingsPageShell>
 </template>
@@ -82,6 +82,16 @@ const memoryPath = ref('')
 const memorySaving = ref(false)
 const memoryResetting = ref(false)
 const assistantTone = computed<AssistantTone>(() => normalizeAssistantTone(getPreference<unknown>('assistantTone', DEFAULT_ASSISTANT_TONE)))
+const toneOptions: Array<{ value: AssistantTone, label: string, description: string }> = [
+  { value: 'default', label: '默认', description: '自然回应，不强调特定风格。' },
+  { value: 'professional', label: '专业严谨', description: '准确、克制，重视依据。' },
+  { value: 'casual', label: '亲和友善', description: '温暖自然，友好但不迎合。' },
+  { value: 'direct', label: '直率坦诚', description: '直接指出问题，少铺垫。' },
+  { value: 'concise', label: '简洁高效', description: '先说结论，突出行动要点。' },
+  { value: 'creative', label: '创意无限', description: '多角度发散，适合头脑风暴。' },
+  { value: 'guiding', label: '启发思考', description: '通过提示和问题帮助梳理思路。' },
+  { value: 'witty', label: '吐槽达人', description: '幽默犀利地点评问题，保持分寸。' },
+]
 const savedMiraUserName = ref(normalizeMiraIdentityName(getPreference<unknown>('miraUserName', '')))
 const miraUserName = ref(savedMiraUserName.value)
 const editingMiraUserName = ref(false)
@@ -228,19 +238,13 @@ onMounted(() => { void load() })
 .storage-path { max-width: 100%; padding: 0; border: 0; border-radius: var(--cp-radius-sm); background: transparent; color: inherit; font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; user-select: text; }
 .storage-path:hover, .storage-path:focus-visible { color: var(--cp-text); text-decoration: underline; text-underline-offset: 3px; }
 .storage-path:focus-visible, .storage-detail summary:focus-visible { outline: 2px solid var(--cp-primary); outline-offset: 2px; }
-.assistant-tone-picker button:focus-visible { outline: 2px solid var(--cp-primary); outline-offset: 2px; }
 .identity-row { min-height: 64px; }
 .identity-control { display: flex; min-width: 0; align-items: center; justify-content: flex-end; gap: 8px; }
 .identity-control :deep(.el-input) { width: 192px; }
 .identity-control :deep(.el-input__wrapper) { min-height: 30px; background: var(--cp-bg); font-size: var(--settings-text-base); }
 .identity-value { display: flex; min-width: 0; align-items: baseline; gap: 8px; color: var(--cp-text); overflow-wrap: anywhere; }
 .identity-value small { flex: none; color: var(--cp-text-secondary); font-size: var(--settings-text-small); }
-.assistant-tone-picker { display: inline-flex; flex: none; gap: 2px; padding: 3px; border-radius: var(--cp-radius-md); background: var(--cp-bg-elevated); }
-.assistant-tone-picker button { min-height: 28px; padding: 4px 14px; border: 1px solid transparent; border-radius: var(--cp-radius-sm); background: transparent; color: var(--cp-text-secondary); font: inherit; font-size: var(--settings-text-small); cursor: pointer; transition: color 120ms ease-out, background-color 120ms ease-out; }
-.assistant-tone-picker button[aria-pressed='true'] { border-color: var(--cp-border-light); background: var(--cp-bg); color: var(--cp-text); font-weight: 500; }
-.assistant-tone-picker button:not(:disabled):hover { color: var(--cp-text); }
-.assistant-tone-picker button:disabled { cursor: default; opacity: .5; }
+.assistant-tone-picker { width: 160px; flex: none; }
 .tone-note { display: flex; align-items: flex-start; gap: 6px; margin: 10px 0 0; color: var(--cp-text-secondary); font-size: var(--settings-text-small); line-height: 1.6; }
 .tone-note :deep(.app-icon) { margin-top: 2px; }
-@media (prefers-reduced-motion: reduce) { .assistant-tone-picker button { transition: none; } }
 </style>

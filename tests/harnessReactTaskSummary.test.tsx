@@ -48,10 +48,18 @@ describe('task summary through real React DOM and Radix', () => {
     const command = { id: 'job', runId: 'old-run', tool: 'bash', status: 'ok' as const, createdAt: 1, commandJob: { mode: 'background' as const, status: 'running' as const, revision: 1, startedAt: 1 } }
     const view = await mount({ changes: 0, running: false, taskTone: 'completed', taskState: '最近任务已完成', commands: [command] })
     expect(view.button('展开任务摘要').textContent).toContain('1 条命令运行中')
+    expect(view.button('展开任务摘要').querySelector('.mira-command-status-dot')?.getAttribute('data-status')).toBe('running')
+    expect(view.button('展开任务摘要').querySelector('.animate-spin')).toBeNull()
     expect(document.querySelector('[aria-label="任务摘要"]')?.getAttribute('data-task-tone')).toBe('running')
     view.props.commands = [{ ...command, commandJob: { ...command.commandJob, status: 'failed', revision: 2, error: 'exit 7' } }]; await view.render()
     expect(view.button('展开任务摘要').textContent).toContain('1 条后台命令异常')
+    expect(view.button('展开任务摘要').querySelector('.mira-command-status-dot')?.getAttribute('data-status')).toBe('failed')
     expect(document.querySelector('[aria-label="任务摘要"]')?.getAttribute('data-task-tone')).toBe('partial')
+    view.props.commands = [{ ...command, commandJob: { ...command.commandJob, status: 'cancelled', revision: 3 } }]; await view.render()
+    expect(view.button('展开任务摘要').textContent).toContain('1 条后台命令已停止')
+    expect(view.button('展开任务摘要').querySelector('.mira-command-status-dot')?.getAttribute('data-status')).toBe('cancelled')
+    await view.click('展开任务摘要')
+    expect(document.querySelector('[data-command-summary-id="job"] .mira-command-status-dot')?.getAttribute('data-status')).toBe('cancelled')
   })
   it('keeps ordinary commands out of the summary and exposes one call-trace entry', async () => {
     const onOpenCommand = vi.fn()

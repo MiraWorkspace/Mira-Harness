@@ -28,6 +28,52 @@ const advance = async (milliseconds: number) => {
 }
 
 describe('streaming ink reveal', () => {
+  it('keeps the table card and working actions after streaming completes', async () => {
+    const content = '| 位置 | 作用 |\n| --- | --- |\n| `index.html` | 页面入口 |'
+    await render(content)
+    expect(container.querySelector('.markdown-table-card')).not.toBeNull()
+    expect(container.querySelectorAll('[data-table-action]')).toHaveLength(2)
+    const copy = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: copy } })
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-table-action="copy"]')!.click())
+    expect(copy).toHaveBeenCalledWith('位置\t作用\nindex.html\t页面入口')
+    expect(container.querySelector('[data-table-action="copy"]')?.getAttribute('data-copied')).toBe('true')
+    await render(content, false)
+    const card = container.querySelector<HTMLElement>('.markdown-table-card')!
+    expect(card.querySelector('table')?.textContent).toContain('页面入口')
+    await act(async () => card.querySelector<HTMLButtonElement>('[data-table-action="copy"]')!.click())
+    expect(copy).toHaveBeenCalledWith('位置\t作用\nindex.html\t页面入口')
+    expect(card.querySelector('[aria-label="已复制表格"]')).not.toBeNull()
+    expect(card.querySelector('[data-table-action="copy"]')?.getAttribute('data-copied')).toBe('true')
+    expect(card.querySelectorAll('[data-table-action]')).toHaveLength(2)
+    const expand = card.querySelector<HTMLButtonElement>('[data-table-action="expand"]')!
+    await act(async () => expand.click())
+    expect(document.querySelector('[role="dialog"] [aria-label="展开的表格"]')?.textContent).toContain('页面入口')
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="关闭表格预览"]')!.click())
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+  })
+  it('shows copy success only after writing and resets the feedback after the latest click', async () => {
+    await render('| A | B |\n| --- | --- |\n| 1 | 2 |', false)
+    const button = container.querySelector<HTMLButtonElement>('[data-table-action="copy"]')!
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    vi.useFakeTimers()
+    try {
+      await act(async () => button.click())
+      expect(button.dataset.copied).toBe('true')
+      expect(button.getAttribute('aria-label')).toBe('已复制表格')
+      await act(async () => vi.advanceTimersByTime(1000))
+      await act(async () => button.click())
+      await act(async () => vi.advanceTimersByTime(700))
+      expect(button.dataset.copied).toBe('true')
+      await act(async () => vi.advanceTimersByTime(900))
+      expect(button.dataset.copied).toBeUndefined()
+      expect(button.getAttribute('aria-label')).toBe('复制表格')
+      writeText.mockRejectedValueOnce(new Error('clipboard unavailable'))
+      await act(async () => button.click())
+      expect(button.dataset.copied).toBeUndefined()
+    } finally { vi.useRealTimers() }
+  })
   it('reveals individual Chinese and Latin characters in order while preserving spaces and Markdown semantics', async () => {
     await render('水墨 **渐显**，A🙂 [来源](https://example.com)')
     expect(characters().slice(0, 8).map(node => node.textContent)).toEqual(['水', '墨 ', '渐', '显', '，', 'A', '🙂 ', '来'])

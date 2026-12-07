@@ -11,7 +11,7 @@ vi.mock('../src/pages/backend/settings/components/SettingsPageShell.vue', () => 
 vi.mock('../src/pages/backend/settings/components/SettingsTooltip.vue', () => ({ default: { setup: (_: unknown, { slots }: any) => () => h('span', slots.default?.()) } }))
 const ActualPage = withVueClientRender(Page, new URL('../src/pages/backend/personalization/index.vue', import.meta.url))
 const InstructionsPage = withVueClientRender(Instructions, new URL('../src/pages/backend/personalization/Instructions.vue', import.meta.url))
-const components = Object.fromEntries(['ElButton','ElInput','ElSwitch','ElEmpty','ElAlert','ElRadioGroup','ElRadioButton','AppIcon'].map(name => [name, defineComponent({ inheritAttrs: false, setup: (_props, {attrs,slots}) => () => h(name,attrs,slots.default?.()) })]))
+const components = Object.fromEntries(['ElButton','ElInput','ElSwitch','ElSelect','ElOption','ElEmpty','ElAlert','ElRadioGroup','ElRadioButton','AppIcon'].map(name => [name, defineComponent({ inheritAttrs: false, setup: (_props, {attrs,slots}) => () => h(name,attrs,slots.default?.()) })]))
 const mounted: Array<{unmount(): void}> = []
 async function drain() { for(let i=0;i<15;i++){await Promise.resolve(); await nextTick()} }
 function setup(instructions = false) {
@@ -26,6 +26,7 @@ beforeEach(()=>{
 })
 afterEach(()=>mounted.splice(0).forEach(app=>app.unmount()))
 describe('instruction and memory settings recovery',()=>{
+ it('saves a selected reply style',async()=>{const view=setup();await drain();const select=view.props('ElSelect','Mira 回复语气');await (select['onUpdate:modelValue'] as any)('witty');await drain();expect(host.api.savePreference).toHaveBeenCalledWith('assistantTone','witty');expect(view.text()).toContain('下一轮回复生效')})
  it('reveals the instructions file and reports file manager errors',async()=>{const editor=setup(true);await drain();await editor.clickPath('在文件管理器中显示自定义指令文件');expect(host.api.revealHarnessSettingsFile).toHaveBeenCalledWith('instructions');host.api.revealHarnessSettingsFile.mockRejectedValueOnce(Error('file manager unavailable'));await editor.clickPath('在文件管理器中显示自定义指令文件');expect(host.error).toHaveBeenCalledWith('file manager unavailable')})
  it('only shows the enable and delete memory settings without loading individual memories',async()=>{const view=setup();await drain();expect(view.text()).toContain('删除 Mira 记忆');for(const text of ['新增记忆','全局记忆文件：','重置记忆','待处理记忆','还没有全局记忆'])expect(view.text()).not.toContain(text);expect(host.api.listHarnessMemory).not.toHaveBeenCalled();expect(host.api.listPendingHarnessMemory).not.toHaveBeenCalled();expect(host.api.getHarnessMemoryPath).toHaveBeenCalledOnce();expect(view.props('ElButton','删除').disabled).toBe(false)})
  it('reveals the global memory file and reports file manager errors',async()=>{const view=setup();await drain();expect(view.text()).toContain('/test/memory');await view.clickPath('在文件管理器中显示全局记忆文件');expect(host.api.revealHarnessSettingsFile).toHaveBeenCalledWith('memory');host.api.revealHarnessSettingsFile.mockRejectedValueOnce(Error('file manager unavailable'));await view.clickPath('在文件管理器中显示全局记忆文件');expect(host.error).toHaveBeenCalledWith('file manager unavailable')})

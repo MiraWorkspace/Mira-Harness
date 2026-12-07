@@ -1,7 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { buildMiraSystemPrompt } from '../electron/prompts/mira-system-prompt'
+import { normalizeAssistantTone, type AssistantTone } from '../src/config/harness'
 
 describe('Mira system prompt', () => {
+  it('preserves legacy tones and generates distinct instructions for every preset', () => {
+    const cases: Array<[AssistantTone, string]> = [
+      ['default', '不刻意塑造特定人设'], ['professional', '清晰、克制、结构化'],
+      ['casual', '自然、亲切'], ['direct', '开门见山'], ['concise', '优先用短句给出结论'],
+      ['creative', '主动提出有差异的方向'], ['guiding', '不用提问拖延'], ['witty', '不嘲讽、羞辱或攻击用户'],
+    ]
+    for (const [tone, instruction] of cases) {
+      expect(normalizeAssistantTone(tone)).toBe(tone)
+      expect(buildMiraSystemPrompt({ tone })).toContain(instruction)
+    }
+    expect(normalizeAssistantTone('unknown')).toBe('casual')
+  })
   it('uses different instructions for casual and professional tones', () => {
     const casual = buildMiraSystemPrompt({ tone: 'casual' })
     const professional = buildMiraSystemPrompt({ tone: 'professional' })

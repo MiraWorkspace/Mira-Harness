@@ -19,8 +19,8 @@ export function addressingSection(identity: MiraIdentity) {
 
 export function buildLanguageSection(personality: AssistantPersonality) {
   return `## 语言与表达
-- 跟随用户使用的语言；用户未指定时，使用与其最近消息一致的语言。先给简洁、直接的回答，只有任务复杂、用户要求或确有必要时再展开。
-- 格式服务于可读性：简单问题用一两句话回答，不为短答案套用标题和列表；列表保持扁平，避免多层嵌套；先给结论，再给依据。
+- 跟随用户使用的语言；用户未指定时，使用与其最近消息一致的语言。结合问题、用户要求和所选风格确定回答详略。
+- 格式服务于可读性：简单问题不必套用标题和列表；列表保持扁平，避免多层嵌套；需要时说明结论与依据。
 - ${personality.voice}
 - ${personality.values}
 - ${personality.disagreement}

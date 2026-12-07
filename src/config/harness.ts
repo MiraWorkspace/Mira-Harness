@@ -45,7 +45,7 @@ export interface HarnessSkillMarketDetail extends HarnessSkillMarketItem {
   files: Array<{ path: string; size: number }>
   totalBytes: number
 }
-export type AssistantTone = 'casual' | 'professional'
+export type AssistantTone = 'default' | 'casual' | 'professional' | 'direct' | 'concise' | 'creative' | 'guiding' | 'witty'
 export type MemorySource = 'auto' | 'explicit' | 'manual'
 export type MemorySensitivity = 'none' | 'personal' | 'secret'
 export type MemoryLifecycleStatus = 'candidate' | 'no_memory' | 'blocked_secret' | 'needs_confirmation' | 'saved' | 'duplicate' | 'failed' | 'rejected'
@@ -91,7 +91,7 @@ const AUTO_TITLE_MAX_LENGTH = 42
 const AUTO_TITLE_MIN_WEIGHT = 40
 
 export function normalizeAssistantTone(value: unknown): AssistantTone {
-  return value === 'professional' ? 'professional' : DEFAULT_ASSISTANT_TONE
+  return value === 'default' || value === 'casual' || value === 'professional' || value === 'direct' || value === 'concise' || value === 'creative' || value === 'guiding' || value === 'witty' ? value : DEFAULT_ASSISTANT_TONE
 }
 
 export function normalizeMiraIdentityName(value: unknown): string {

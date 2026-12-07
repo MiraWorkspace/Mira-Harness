@@ -1,12 +1,13 @@
 import { cloneElement, isValidElement, useContext, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type ReactElement } from 'react'
 import * as Popover from '@radix-ui/react-popover'
+import * as Dialog from '@radix-ui/react-dialog'
 import MarkdownIt from 'markdown-it'
 import { MiraConversationContext } from './MiraConversationMessages'
 import { miraFileTreeIcon } from '../../lib/mira-file-tree-icon'
 import { miraMessageLink } from '../../lib/mira-message-links'
 import { cjk } from '@streamdown/cjk'
-import { Streamdown, defaultRehypePlugins, type AnimateOptions, type Components, type ExtraProps } from 'streamdown'
-import { RotateCw } from 'lucide-react'
+import { Streamdown, defaultRehypePlugins, extractTableDataFromElement, tableDataToTSV, type AnimateOptions, type Components, type ExtraProps } from 'streamdown'
+import { Check, Copy, Expand, RotateCw, X } from 'lucide-react'
 import type { HarnessSource } from '../../../../../src/config/harness'
 import { installHarnessCitations } from '../../../../../src/utils/harnessCitations'
 import { miraCodeHighlighter, miraCodeThemes, renderMiraHighlightedCode } from '../../lib/code-highlighter'
@@ -30,8 +31,8 @@ export function messageImageFiles(content: string, directory?: string) {
   }
   return [...files]
 }
-staticMarkdown.renderer.rules.table_open = () => '<div class="markdown-table-scroll" tabindex="0" role="region" aria-label="表格"><table>\n'
-staticMarkdown.renderer.rules.table_close = () => '</table></div>\n'
+staticMarkdown.renderer.rules.table_open = () => `<div class="markdown-table-card"><div class="markdown-table-actions" data-mira-find-ignore><button type="button" data-table-action="copy" aria-label="复制表格"><svg class="markdown-table-copy-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><svg class="markdown-table-check-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button><button type="button" data-table-action="expand" aria-label="展开表格"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg></button></div><div class="markdown-table-scroll" tabindex="0" role="region" aria-label="表格"><table>\n`
+staticMarkdown.renderer.rules.table_close = () => '</table></div></div>\n'
 const validateMarkdownLink = staticMarkdown.validateLink.bind(staticMarkdown)
 staticMarkdown.validateLink = href => /^file:/i.test(href) ? Boolean(miraMessageLink(href)) : validateMarkdownLink(href)
 const blockKey = (language: string, code: string) => JSON.stringify([language, code])
@@ -86,6 +87,7 @@ const streamdownComponents: Components = {
   code: MiraMarkdownCode,
   span: InkSpan,
   a: ({ href, children }) => <MessageLink href={href}>{children}</MessageLink>,
+  table: ({ children }) => <div className="markdown-table-card"><div className="markdown-table-actions" data-mira-find-ignore><button type="button" data-table-action="copy" aria-label="复制表格"><Copy className="markdown-table-copy-icon" size={16} aria-hidden="true" /><Check className="markdown-table-check-icon" size={16} aria-hidden="true" /></button><button type="button" data-table-action="expand" aria-label="展开表格"><Expand size={16} aria-hidden="true" /></button></div><div className="markdown-table-scroll" tabIndex={0} role="region" aria-label="表格"><table>{children}</table></div></div>,
   // 保留 Streamdown 的块级标记，无语言代码围栏也不能被当成 inline code。
   pre: ({ children }) => isValidElement(children) ? cloneElement(children as ReactElement<{ 'data-block'?: string }>, { 'data-block': 'true' }) : <>{children}</>,
 }
@@ -152,9 +154,26 @@ export async function prepareMarkdownHighlights(content: string, signal?: AbortS
 
 export function MessageMarkdown({ content, sources, streaming, directory, onOpenLink, hiddenImagePaths }: { content: string; sources?: HarnessSource[]; streaming?: boolean; directory?: string; onOpenLink?: (url: string) => void; hiddenImagePaths?: string[] }) {
   const conversation = useContext(MiraConversationContext)
+  const [expandedTable, setExpandedTable] = useState<string>()
+  const tableTrigger = useRef<HTMLButtonElement | null>(null)
+  const copyTimers = useRef(new Map<HTMLButtonElement, number>())
+  useEffect(() => () => { for (const timer of copyTimers.current.values()) window.clearTimeout(timer); copyTimers.current.clear() }, [])
   const inkText = useInkText(content, streaming)
   const linkDirectory = directory ?? conversation.session?.workingDirectory
   const messageRehypePlugins = useMemo(() => [[rewriteMessageFileLinks, { directory: linkDirectory }] as [typeof rewriteMessageFileLinks, { directory?: string }], ...Object.values(defaultRehypePlugins)], [linkDirectory])
+  async function handleTableAction(event: MouseEvent<HTMLDivElement>) {
+    const target = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('[data-table-action]') : null
+    const table = target?.closest('.markdown-table-card')?.querySelector('table')
+    if (!target || !table) return
+    if (target.dataset.tableAction === 'expand') { tableTrigger.current = target; setExpandedTable(table.outerHTML); return }
+    if (target.dataset.tableAction === 'copy') try {
+      await navigator.clipboard.writeText(tableDataToTSV(extractTableDataFromElement(table)))
+      target.setAttribute('aria-label', '已复制表格')
+      target.dataset.copied = 'true'
+      window.clearTimeout(copyTimers.current.get(target))
+      copyTimers.current.set(target, window.setTimeout(() => { target.setAttribute('aria-label', '复制表格'); delete target.dataset.copied; copyTimers.current.delete(target) }, 1600))
+    } catch (error) { conversation.controller?.reportError(error) }
+  }
   const handleLink = (event: MouseEvent<HTMLDivElement>) => {
     const target = event.target instanceof Element ? event.target : event.target instanceof Node ? event.target.parentElement : null
     const anchor = target?.closest('a[href]')
@@ -181,10 +200,11 @@ export function MessageMarkdown({ content, sources, streaming, directory, onOpen
       }
     } catch (error) { conversation.controller?.reportError(error) }
   }
-  return <div className="min-w-0" onClickCapture={handleLink} onAuxClickCapture={handleLink}>
+  return <div className="min-w-0" onClick={event => void handleTableAction(event)} onClickCapture={handleLink} onAuxClickCapture={handleLink}>
     {streaming ? <div className="message-markdown mira-streaming-ink size-full text-ui-base leading-[1.75] tracking-wide [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
       <Streamdown mode="streaming" parseIncompleteMarkdown components={streamdownComponents} rehypePlugins={messageRehypePlugins} urlTransform={href => miraMessageLink(href, directory ?? conversation.session?.workingDirectory) ? href : ''} plugins={streamdownPlugins} shikiTheme={miraCodeThemes} animated={streamingInk} isAnimating>{inkText}</Streamdown>
     </div> : <StaticMarkdown content={content} sources={sources} directory={linkDirectory} hiddenImagePaths={hiddenImagePaths} />}
+    <Dialog.Root open={Boolean(expandedTable)} onOpenChange={open => { if (!open) setExpandedTable(undefined) }}><Dialog.Portal container={globalThis.document?.getElementById('root') ?? undefined}><Dialog.Overlay className="mira-table-dialog-overlay" /><Dialog.Content className="mira-table-dialog" aria-describedby={undefined} onCloseAutoFocus={event => { event.preventDefault(); if (tableTrigger.current?.isConnected) tableTrigger.current.focus() }}><Dialog.Title className="mira-table-dialog-title">表格预览</Dialog.Title><Dialog.Close className="mira-table-dialog-close" aria-label="关闭表格预览"><X size={18} /></Dialog.Close><div className="message-markdown pilot-markdown mira-table-dialog-content" role="region" aria-label="展开的表格" tabIndex={0} dangerouslySetInnerHTML={{ __html: expandedTable || '' }} /></Dialog.Content></Dialog.Portal></Dialog.Root>
   </div>
 }
 
