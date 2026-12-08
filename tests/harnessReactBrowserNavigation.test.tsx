@@ -42,7 +42,7 @@ async function fixture(initial = '', preference?: Promise<unknown>, htmlSource?:
 }
 
 describe('current-task browser explicit navigation', () => {
-  it('keeps the browser visible for reference details outside its viewport and restores it after an overlapping popup closes', async () => {
+  it('keeps the browser visible for reference details outside its viewport and cuts out the overlapping area', async () => {
     const view = await fixture('https://mira.test/one')
     const viewport = container.querySelector('.pilot-browser__view')
     expect(viewport).not.toBeNull()
@@ -50,15 +50,20 @@ describe('current-task browser explicit navigation', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       return this === viewport ? new DOMRect(600, 150, 500, 500) : new DOMRect(50, 400, 400, 100)
     })
+    await act(async () => { window.dispatchEvent(new Event('resize')); await new Promise(done => setTimeout(done, 50)) })
     view.controller.controlBrowserFor.mockClear()
+    const exclusions = () => (view.controller.setBrowserViewportFor.mock.lastCall?.[1] as any)?.exclusions
     const details = document.createElement('div'); details.setAttribute('data-mira-browser-context-details', ''); details.setAttribute('role', 'region')
     await act(async () => { container.append(details); await new Promise(done => setTimeout(done, 5)) })
     expect(view.controller.controlBrowserFor).not.toHaveBeenCalledWith('a', 'hide', 'browser')
+    expect(exclusions()).toEqual([])
     vi.spyOn(details, 'getBoundingClientRect').mockReturnValue(new DOMRect(700, 400, 200, 100))
     await act(async () => { details.setAttribute('style', 'left:700px'); await new Promise(done => setTimeout(done, 5)) })
-    expect(view.controller.controlBrowserFor).toHaveBeenLastCalledWith('a', 'hide', 'browser')
+    expect(view.controller.controlBrowserFor).not.toHaveBeenCalledWith('a', 'hide', 'browser')
+    expect(exclusions()).toEqual([{ x: 700, y: 400, width: 200, height: 100 }])
     await act(async () => { details.remove(); await new Promise(done => setTimeout(done, 5)) })
-    expect(view.controller.controlBrowserFor).toHaveBeenLastCalledWith('a', 'show', 'browser')
+    expect(view.controller.controlBrowserFor).not.toHaveBeenCalledWith('a', 'hide', 'browser')
+    expect(exclusions()).toEqual([])
     expect(view.controller.navigateBrowserFor).toHaveBeenCalledOnce()
     expect(view.controller.closeBrowserFor).not.toHaveBeenCalled()
   })
@@ -74,6 +79,31 @@ describe('current-task browser explicit navigation', () => {
     await act(async () => { container.append(popup); await new Promise(done => setTimeout(done, 5)) })
     expect(view.controller.controlBrowserFor).not.toHaveBeenCalledWith('a', 'hide', 'browser')
     popup.remove()
+  })
+
+  it('cuts out a Radix popover dialog instead of hiding the browser once it intersects the viewport', async () => {
+    const view = await fixture('https://mira.test/one')
+    const viewport = container.querySelector('.pilot-browser__view')
+    expect(viewport).not.toBeNull()
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this === viewport ? new DOMRect(600, 150, 500, 500) : new DOMRect(20, 300, 400, 200)
+    })
+    await act(async () => { window.dispatchEvent(new Event('resize')); await new Promise(done => setTimeout(done, 50)) })
+    view.controller.controlBrowserFor.mockClear()
+    const exclusions = () => (view.controller.setBrowserViewportFor.mock.lastCall?.[1] as any)?.exclusions
+    const wrapper = document.createElement('div'); wrapper.setAttribute('data-radix-popper-content-wrapper', '')
+    const popup = document.createElement('div'); popup.setAttribute('role', 'dialog'); popup.style.borderRadius = '8px'; wrapper.append(popup)
+    await act(async () => { container.append(wrapper); await new Promise(done => setTimeout(done, 5)) })
+    expect(view.controller.controlBrowserFor).not.toHaveBeenCalledWith('a', 'hide', 'browser')
+    expect(exclusions()).toEqual([])
+    vi.spyOn(popup, 'getBoundingClientRect').mockReturnValue(new DOMRect(700, 400, 200, 100))
+    vi.spyOn(wrapper, 'getBoundingClientRect').mockReturnValue(new DOMRect(700, 400, 200, 100))
+    await act(async () => { popup.style.left = '700px'; await new Promise(done => setTimeout(done, 5)) })
+    expect(view.controller.controlBrowserFor).not.toHaveBeenCalledWith('a', 'hide', 'browser')
+    expect(exclusions()).toEqual([{ x: 700, y: 400, width: 200, height: 100, radius: 8 }])
+    await act(async () => { wrapper.remove(); await new Promise(done => setTimeout(done, 5)) })
+    expect(exclusions()).toEqual([])
   })
 
   it('reauthorizes restored HTML by workspace identity instead of reusing a dead server URL', async () => {

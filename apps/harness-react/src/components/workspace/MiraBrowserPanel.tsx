@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Globe2, RefreshCw, TriangleAlert } from 'lucide-react'
-import type { HarnessBrowserBounds, HarnessBrowserPresentation } from '../../../../../src/platform/firstPartyHarness'
+import type { HarnessBrowserBounds, HarnessBrowserExclusionBounds, HarnessBrowserPresentation } from '../../../../../src/platform/firstPartyHarness'
 import { readMiraBrowserPreference, type MiraBrowserPreference } from '../../../../../src/config/miraBrowserViewport'
 import type { PilotController } from '../../state/pilot-state'
 import type { WorkspaceHtmlSource } from '../../state/workspace-state'
@@ -12,6 +12,11 @@ import type { MiraBrowserElementReference } from '../../../../../src/platform/mi
 
 export interface MiraBrowserRequest { sessionId: string; browserId?: string; url: string }
 
+function overlayBounds(element: HTMLElement): HarnessBrowserExclusionBounds {
+  const rect = (element.closest<HTMLElement>('[data-radix-popper-content-wrapper]') ?? element).getBoundingClientRect(), radius = Number.parseFloat(getComputedStyle(element).borderTopLeftRadius)
+  return { x: Math.floor(rect.left), y: Math.floor(rect.top), width: Math.ceil(rect.width), height: Math.ceil(rect.height), ...(Number.isFinite(radius) && radius > 0 ? { radius: Math.min(64, Math.ceil(radius)) } : {}) }
+}
+
 export function MiraBrowserPanel({ controller, sessionId, browserId = 'browser', active, initialUrl, htmlSource, request, onRequestHandled, onUrlChange, onPageTitle, onPageFavicon, onSelectElement }: { controller: PilotController; sessionId?: string; browserId?: string; active: boolean; initialUrl: string; htmlSource?: WorkspaceHtmlSource; request?: MiraBrowserRequest; onRequestHandled: (request: MiraBrowserRequest) => void; onUrlChange: (url: string) => void; onPageTitle?: (title: string) => void; onPageFavicon?: (url: string | null) => void; onSelectElement?: (reference: MiraBrowserElementReference) => boolean }) {
   const [address, setAddress] = useState(initialUrl)
   const [url, setUrl] = useState(initialUrl)
@@ -22,8 +27,9 @@ export function MiraBrowserPanel({ controller, sessionId, browserId = 'browser',
   const [errorCode, setErrorCode] = useState<number>()
   const [canGoBack, setCanGoBack] = useState(false)
   const [canGoForward, setCanGoForward] = useState(false)
-  const [overlayOpen, setOverlayOpen] = useState(false)
-  const canPick = active && ready && !loading && !pageFailed && !overlayOpen && Boolean(onSelectElement)
+  const [modalOpen, setModalOpen] = useState(false)
+  const [overlayRects, setOverlayRects] = useState<HarnessBrowserExclusionBounds[]>([])
+  const canPick = active && ready && !loading && !pageFailed && !modalOpen && !overlayRects.length && Boolean(onSelectElement)
   const picker = useMiraBrowserPicker(controller, sessionId, browserId, canPick, onSelectElement)
   const [preference, setPreference] = useState(() => readMiraBrowserPreference(null))
   const [preferencesReady, setPreferencesReady] = useState(false)
@@ -39,8 +45,10 @@ export function MiraBrowserPanel({ controller, sessionId, browserId = 'browser',
   const navigationRevisionRef = useRef(0)
   const observedAddressRevisionRef = useRef(0)
   const failedAddressRef = useRef(initialUrl)
-  const liveRef = useRef({ sessionId, browserId, active, overlayOpen, onUrlChange, onPageTitle, onPageFavicon })
-  liveRef.current = { sessionId, browserId, active, overlayOpen, onUrlChange, onPageTitle, onPageFavicon }
+  const liveRef = useRef({ sessionId, browserId, active, modalOpen, onUrlChange, onPageTitle, onPageFavicon })
+  liveRef.current = { sessionId, browserId, active, modalOpen, onUrlChange, onPageTitle, onPageFavicon }
+  const overlayRectsRef = useRef<HarnessBrowserExclusionBounds[]>([])
+  overlayRectsRef.current = overlayRects
   const isCurrent = (epoch: number, id: string) => epoch === sessionEpochRef.current && liveRef.current.sessionId === id
   const flushPreference = async () => {
     clearTimeout(preferenceTimer.current); preferenceTimer.current = undefined
@@ -68,22 +76,23 @@ export function MiraBrowserPanel({ controller, sessionId, browserId = 'browser',
   }, [controller])
   const syncGeometry = (geometry: HarnessBrowserPresentation | null = geometryRef.current) => {
     const current = liveRef.current, epoch = sessionEpochRef.current
-    if (!geometry || !current.sessionId || !current.active || current.overlayOpen || !openedRef.current) return Promise.resolve()
+    if (!geometry || !current.sessionId || !current.active || current.modalOpen || !openedRef.current) return Promise.resolve()
     const id = current.sessionId
-    return controller.setBrowserViewportFor(id, { ...geometry, exclusions: [...document.querySelectorAll<HTMLElement>('.mira-full-view-host[data-mode="floating"], .mira-floating-toolbar, .mira-floating-answer')].filter(element => {
+    const exclusions = [...document.querySelectorAll<HTMLElement>('.mira-full-view-host[data-mode="floating"], .mira-floating-toolbar, .mira-floating-answer')].filter(element => {
       const style = getComputedStyle(element)
       return style.visibility !== 'hidden' && style.display !== 'none' && Number(style.opacity) > 0 && element.getClientRects().length
-    }).map(element => {
-      const rect = element.getBoundingClientRect()
-      return { x: Math.floor(rect.left), y: Math.floor(rect.top), width: Math.ceil(rect.width), height: Math.ceil(rect.height) }
-    }) }, current.browserId).then(value => { if (isCurrent(epoch, id)) setDesktopZoom(value.desktopZoomFactor) })
+    }).map(overlayBounds)
+    return controller.setBrowserViewportFor(id, { ...geometry, exclusions: [...exclusions, ...overlayRectsRef.current] }, current.browserId).then(value => { if (isCurrent(epoch, id)) setDesktopZoom(value.desktopZoomFactor) })
   }
+  const previousOverlayCount = useRef(0)
   useEffect(() => {
     if (!active) return
     const update = () => { void syncGeometry().catch(cause => { if (liveRef.current.active) setError(cause instanceof Error ? cause.message : '浏览器视图调整失败') }) }
     window.addEventListener('mira:full-view-geometry', update)
+    if (overlayRects.length || previousOverlayCount.current) update()
+    previousOverlayCount.current = overlayRects.length
     return () => window.removeEventListener('mira:full-view-geometry', update)
-  }, [active, controller, sessionId, browserId])
+  }, [active, controller, sessionId, browserId, overlayRects])
   const bounds = (): HarnessBrowserBounds => {
     const rect = viewportRef.current?.getBoundingClientRect()
     return { x: Math.max(0, Math.round(rect?.left || 0)), y: Math.max(0, Math.round(rect?.top || 0)), width: Math.max(16, Math.round(rect?.width || 0)), height: Math.max(16, Math.round(rect?.height || 0)) }
@@ -116,32 +125,40 @@ export function MiraBrowserPanel({ controller, sessionId, browserId = 'browser',
     return () => { sessionEpochRef.current++; navigationRevisionRef.current++; unsubscribe(); if (openedRef.current) void controller.closeBrowserFor(sessionId, browserId).catch(() => undefined) }
   }, [controller, sessionId, browserId])
   useEffect(() => {
-    if (!active) { setOverlayOpen(false); return }
+    if (!active) { setModalOpen(false); setOverlayRects([]); return }
     const root = document.getElementById('root')
     if (!root) return
     const selector = '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"], [data-mira-browser-context-details]'
     const update = () => {
       const viewport = viewportRef.current?.getBoundingClientRect()
-      setOverlayOpen([...root.querySelectorAll<HTMLElement>(selector)].some(element => {
-        if (element.getAttribute('data-state') === 'closed' || element.closest('[aria-hidden="true"], [hidden]') || !element.getClientRects().length || element.contains(viewportRef.current)) return false
-        // Modal surfaces block the whole app; local popups only obscure intersecting guests.
+      let modal = false
+      const rects: HarnessBrowserExclusionBounds[] = []
+      for (const element of root.querySelectorAll<HTMLElement>(selector)) {
+        if (element.getAttribute('data-state') === 'closed' || element.closest('[aria-hidden="true"], [hidden]') || !element.getClientRects().length || element.contains(viewportRef.current)) continue
+        // Modal surfaces block the whole app; local popups only cut away their intersecting area.
         const role = element.getAttribute('role')
-        if (role === 'alertdialog' || role === 'dialog' && element.getAttribute('aria-modal') !== 'false') return true
+        if (role === 'alertdialog' || role === 'dialog' && !element.closest('[data-radix-popper-content-wrapper]') && element.getAttribute('aria-modal') !== 'false') { modal = true; continue }
         const rect = element.getBoundingClientRect()
-        return Boolean(viewport && rect.left < viewport.right && rect.right > viewport.left && rect.top < viewport.bottom && rect.bottom > viewport.top)
-      }))
+        if (viewport && rect.left < viewport.right && rect.right > viewport.left && rect.top < viewport.bottom && rect.bottom > viewport.top) rects.push(overlayBounds(element))
+      }
+      setModalOpen(modal)
+      setOverlayRects(current => current.length === rects.length && current.every((value, index) => value.x === rects[index].x && value.y === rects[index].y && value.width === rects[index].width && value.height === rects[index].height && value.radius === rects[index].radius) ? current : rects)
     }
     update()
+    let frame = requestAnimationFrame(update)
     const observer = new MutationObserver(records => {
       // Streaming text is unrelated to overlay visibility; only inspect changed overlay subtrees.
       if (records.some(record => record.type === 'attributes'
         ? record.target instanceof Element && (record.target.matches(selector) || Boolean(record.target.querySelector(selector)))
-        : [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element && (node.matches(selector) || Boolean(node.querySelector(selector)))))) update()
+        : [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element && (node.matches(selector) || Boolean(node.querySelector(selector)))))) {
+        cancelAnimationFrame(frame)
+        frame = requestAnimationFrame(update)
+      }
     })
     observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['role', 'data-state', 'aria-hidden', 'hidden', 'style'] })
     window.addEventListener('resize', update)
     root.addEventListener('scroll', update, true)
-    return () => { observer.disconnect(); window.removeEventListener('resize', update); root.removeEventListener('scroll', update, true) }
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); window.removeEventListener('resize', update); root.removeEventListener('scroll', update, true) }
   }, [active])
   useEffect(() => {
     if (!active || !sessionId || !preferencesReady) return
@@ -154,13 +171,13 @@ export function MiraBrowserPanel({ controller, sessionId, browserId = 'browser',
   useEffect(() => {
     if (!sessionId || !url) return
     const epoch = sessionEpochRef.current
-    const visible = active && !overlayOpen && !pageFailed
+    const visible = active && !modalOpen && !pageFailed
     let current = true
     void controller.controlBrowserFor(sessionId, visible ? 'show' : 'hide', browserId).then(() => {
-      if (current && isCurrent(epoch, sessionId) && visible && liveRef.current.active && !liveRef.current.overlayOpen) return syncGeometry()
+      if (current && isCurrent(epoch, sessionId) && visible && liveRef.current.active && !liveRef.current.modalOpen) return syncGeometry()
     }).catch(cause => { if (current && isCurrent(epoch, sessionId)) setError(cause instanceof Error ? cause.message : '浏览器视图调整失败') })
     return () => { current = false }
-  }, [active, overlayOpen, pageFailed, controller, sessionId, browserId, url, ready])
+  }, [active, modalOpen, pageFailed, controller, sessionId, browserId, url, ready])
   async function navigate(event?: FormEvent) {
     event?.preventDefault()
     if (!active || !sessionId || !address.trim()) return
@@ -188,19 +205,19 @@ export function MiraBrowserPanel({ controller, sessionId, browserId = 'browser',
     openedRef.current = true
     try {
       setError(''); setPageFailed(false); setErrorCode(undefined); setLoading(true); setAddress(value)
-      const result = await controller.navigateBrowserFor(requestSessionId, value, bounds(), browserId, liveRef.current.active && !liveRef.current.overlayOpen)
+      const result = await controller.navigateBrowserFor(requestSessionId, value, bounds(), browserId, liveRef.current.active && !liveRef.current.modalOpen)
       if (!isCurrent(epoch, requestSessionId) || revision !== navigationRevisionRef.current) return
       setReady(true)
       await syncGeometry()
       // The bridge acknowledges the requested URL; guest events carry the actual redirected URL.
       if (observedRevision === observedAddressRevisionRef.current) { setUrl(result); liveRef.current.onUrlChange(result) }
-      if (!liveRef.current.active || liveRef.current.overlayOpen) void controller.controlBrowserFor(requestSessionId, 'hide', browserId).catch(() => undefined)
+      if (!liveRef.current.active || liveRef.current.modalOpen) void controller.controlBrowserFor(requestSessionId, 'hide', browserId).catch(() => undefined)
     } catch (cause) {
       if (isCurrent(epoch, requestSessionId) && revision === navigationRevisionRef.current) { setLoading(false); setPageFailed(true); setError(current => current || (cause instanceof Error ? cause.message : '浏览器地址无效')) }
     }
   }
   const control = (action: 'back' | 'forward' | 'reload' | 'devtools') => {
-    if (!sessionId || !active || !ready || overlayOpen && action !== 'devtools') return
+    if (!sessionId || !active || !ready || modalOpen && action !== 'devtools') return
     picker.cancel()
     if (action === 'reload' && pageFailed) { if (htmlSource) void openHtmlSource(); else void openAddress(failedAddressRef.current); return }
     const epoch = sessionEpochRef.current
@@ -218,7 +235,7 @@ export function MiraBrowserPanel({ controller, sessionId, browserId = 'browser',
     {preferenceError && <p className="pilot-file-error" role="alert">{preferenceError}<button type="button" onClick={() => void flushPreference().catch(() => undefined)}>重试保存</button></p>}
     {error && !pageFailed && <p className="pilot-file-error" role="alert">{error}</p>}
     {picker.error && <p className="pilot-file-error" role="alert">{picker.error}</p>}
-    <MiraBrowserViewport preference={preference} desktopZoom={desktopZoom} active={active && !overlayOpen && !pageFailed && preferencesReady} viewportRef={viewportRef} onChange={changePreference} onGeometry={geometry => { geometryRef.current = geometry; const epoch = sessionEpochRef.current, id = sessionId; void syncGeometry(geometry).catch(cause => { if (id && isCurrent(epoch, id)) setError(cause instanceof Error ? cause.message : '浏览器尺寸调整失败') }) }}>
+    <MiraBrowserViewport preference={preference} desktopZoom={desktopZoom} active={active && !modalOpen && !pageFailed && preferencesReady} viewportRef={viewportRef} onChange={changePreference} onGeometry={geometry => { geometryRef.current = geometry; const epoch = sessionEpochRef.current, id = sessionId; void syncGeometry(geometry).catch(cause => { if (id && isCurrent(epoch, id)) setError(cause instanceof Error ? cause.message : '浏览器尺寸调整失败') }) }}>
       {pageFailed ? <div className="pilot-browser__placeholder pilot-browser__placeholder--error"><TriangleAlert size={64} /><h3>{certificateError ? '网页证书验证失败' : '网页加载失败'}</h3><p role="alert">{error}</p>{certificateError && <p>请检查网站证书或本机时间后重试。</p>}<button type="button" onClick={() => { if (htmlSource) void openHtmlSource(); else void openAddress(failedAddressRef.current) }} disabled={!active || !sessionId || loading}><RefreshCw size={16} />重新加载</button></div>
         : !url && !loading && <div className="pilot-browser__placeholder"><Globe2 size={64} /><h3>浏览器</h3><p>{sessionId ? '输入网址并按回车开始浏览' : '请先选择一个任务'}</p></div>}
     </MiraBrowserViewport>

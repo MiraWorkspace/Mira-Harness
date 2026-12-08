@@ -1,4 +1,4 @@
-import type { HarnessBrowserBounds, HarnessBrowserPresentation, parseFirstPartyHarnessCall } from './firstPartyHarness'
+import type { HarnessBrowserBounds, HarnessBrowserExclusionBounds, HarnessBrowserPresentation, parseFirstPartyHarnessCall } from './firstPartyHarness'
 import { miraBrowserFavicon } from './miraBrowserMetadata'
 import { buildMiraBrowserPicker, cancelMiraBrowserPicker, readMiraBrowserElement, type MiraBrowserPickResult } from './miraBrowserPicker'
 type MiraBrowserCall = Extract<ReturnType<typeof parseFirstPartyHarnessCall>, { method: 'browser.navigate' | 'browser.bounds' | 'browser.control' | 'browser.viewport' | 'browser.pick' | 'browser.protection' }>
@@ -38,23 +38,23 @@ interface MiraHostedPage {
 }
 
 // Merge intersecting overlays before cutting rounded holes, preserving transparent overlaps.
-function browserClipPath(bounds: HarnessBrowserBounds, exclusions: HarnessBrowserBounds[] = []) {
+function browserClipPath(bounds: HarnessBrowserBounds, exclusions: HarnessBrowserExclusionBounds[] = []) {
   if (!exclusions.length) return ''
-  const holes: HarnessBrowserBounds[] = []
+  const holes: HarnessBrowserExclusionBounds[] = []
   for (const exclusion of exclusions) {
     let rect = { ...exclusion }
     for (let index = 0; index < holes.length;) {
       const other = holes[index]
       if (rect.x <= other.x + other.width && rect.x + rect.width >= other.x && rect.y <= other.y + other.height && rect.y + rect.height >= other.y) {
         const x = Math.min(rect.x, other.x), y = Math.min(rect.y, other.y)
-        rect = { x, y, width: Math.max(rect.x + rect.width, other.x + other.width) - x, height: Math.max(rect.y + rect.height, other.y + other.height) - y }
+        rect = { x, y, width: Math.max(rect.x + rect.width, other.x + other.width) - x, height: Math.max(rect.y + rect.height, other.y + other.height) - y, radius: Math.max(rect.radius ?? 16, other.radius ?? 16) }
         holes.splice(index, 1); index = 0
       } else index++
     }
     holes.push(rect)
   }
   const paths = holes.map(rect => {
-    const x = rect.x - bounds.x, y = rect.y - bounds.y, right = x + rect.width, bottom = y + rect.height, r = Math.min(16, rect.width / 2, rect.height / 2)
+    const x = rect.x - bounds.x, y = rect.y - bounds.y, right = x + rect.width, bottom = y + rect.height, r = Math.min(rect.radius ?? 16, rect.width / 2, rect.height / 2)
     return `M${x+r} ${y}H${right-r}Q${right} ${y} ${right} ${y+r}V${bottom-r}Q${right} ${bottom} ${right-r} ${bottom}H${x+r}Q${x} ${bottom} ${x} ${bottom-r}V${y+r}Q${x} ${y} ${x+r} ${y}Z`
   })
   return `path(evenodd, 'M0 0H${bounds.width}V${bounds.height}H0Z ${paths.join(' ')}')`

@@ -150,7 +150,8 @@ function browserUrl(value: unknown) {
 }
 
 export interface HarnessBrowserBounds { x: number; y: number; width: number; height: number }
-export interface HarnessBrowserPresentation { bounds: HarnessBrowserBounds; clip: HarnessBrowserBounds; viewport: { width: number; height: number } | null; scale: number; exclusions?: HarnessBrowserBounds[] }
+export interface HarnessBrowserExclusionBounds extends HarnessBrowserBounds { radius?: number }
+export interface HarnessBrowserPresentation { bounds: HarnessBrowserBounds; clip: HarnessBrowserBounds; viewport: { width: number; height: number } | null; scale: number; exclusions?: HarnessBrowserExclusionBounds[] }
 function browserResource(params: Record<string, unknown>) {
   if (params.browserId === undefined) return {}
   if (typeof params.browserId !== 'string' || !/^browser(?::[\w-]{1,128})?$/.test(params.browserId)) throw new Error('浏览器资源 ID 无效')
@@ -400,7 +401,11 @@ export function parseFirstPartyHarnessCall(method: string, raw: unknown) {
       if (typeof params.scale !== 'number' || !Number.isFinite(params.scale) || params.scale <= 0 || params.scale > 2) throw new Error('浏览器缩放无效')
       if (params.guestId !== undefined && (!Number.isSafeInteger(params.guestId) || Number(params.guestId) <= 0)) throw new Error('浏览器目标无效')
       if (params.exclusions !== undefined && (!Array.isArray(params.exclusions) || params.exclusions.length > 16)) throw new Error('浏览器遮挡区域无效')
-      const exclusions = (params.exclusions as unknown[] | undefined)?.map(value => browserBounds(value, -10_000))
+      const exclusions = (params.exclusions as unknown[] | undefined)?.map(value => {
+        const bounds = browserBounds(value, -10_000), radius = fields(value).radius
+        if (radius !== undefined && (typeof radius !== 'number' || !Number.isFinite(radius) || radius < 0 || radius > 64)) throw new Error('浏览器遮挡区域无效')
+        return radius === undefined ? bounds : { ...bounds, radius: Math.round(radius) }
+      })
       return { method, sessionId: string(params.sessionId, '会话 ID'), ...browserResource(params), ...(exclusions ? { exclusions } : {}), bounds: browserBounds(params.bounds, -10_000), clip: browserBounds(params.clip), viewport: viewport ? { width: viewport.width as number, height: viewport.height as number } : null, scale: params.scale, ...(params.guestId === undefined ? {} : { guestId: params.guestId as number }) } as const
     }
     case 'browser.control': {
