@@ -1,7 +1,7 @@
 import * as Tooltip from '@radix-ui/react-tooltip'
 import { ShortcutKeys } from '../shared/ShortcutKeys'
 import { useEffect, useId, useRef, useState, type Ref, type ReactElement } from 'react'
-import { Check, CircleAlert, Copy, Folder, LoaderCircle, Plus, ArrowUp, Pencil, GitFork, X } from 'lucide-react'
+import { Check, CircleAlert, Copy, Folder, LoaderCircle, Plus, ArrowUp, Pencil, X } from 'lucide-react'
 import type { HarnessFileChange, HarnessFileReference, HarnessMessage } from '../../../../../src/config/harness'
 import type { HarnessMessageAttachment } from '../../../../../src/config/harness'
 import { isHarnessImageMediaType } from '../../../../../src/config/harness'
@@ -143,7 +143,7 @@ function MiraForkAction({ onFork }: { onFork: (requestId: string) => Promise<boo
     catch (cause) { if (mounted.current) setError(cause instanceof Error ? cause.message : '分支创建失败，请重试。') }
     finally { pending.current = false; if (mounted.current) setBusy(false) }
   }
-  return <><MessageActionHint label={busy ? '正在创建分支' : '分支'}><button type="button" className="mira-message-action" disabled={busy} aria-label={busy ? '正在创建分支' : '从这里分支'} onClick={() => void fork()}>{busy ? <LoaderCircle size={13} className="animate-spin" /> : <GitFork size={13} />}</button></MessageActionHint>{error && <span role="alert" className="text-ui-xs text-destructive">{error}</span>}</>
+  return <><MessageActionHint label={busy ? '正在创建分支' : '分支'}><button type="button" className="mira-message-action" disabled={busy} aria-label={busy ? '正在创建分支' : '从这里分支'} onClick={() => void fork()}>{busy ? <LoaderCircle size={13} className="animate-spin" /> : <svg width="16" height="16" viewBox="0 0 1024 1024" fill="currentColor" aria-hidden="true"><path d="M853.333333 597.333333l-98.133333 98.133334-123.733333-123.733334-59.733334 59.733334 123.733334 123.733333L597.333333 853.333333h256V597.333333z m0-170.666666V170.666667H597.333333l98.133334 98.133333-200.533334 200.533333H170.666667v85.333334h358.4l226.133333-226.133334L853.333333 426.666667z" /></svg>}</button></MessageActionHint>{error && <span role="alert" className="text-ui-xs text-destructive">{error}</span>}</>
 }
 
 /** 用户消息行内编辑：确认后截断后续并重跑。 */

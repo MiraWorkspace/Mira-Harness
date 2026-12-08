@@ -186,7 +186,6 @@ function goToSection(path: string) {
 .settings-nav-layer { margin-bottom: 18px; }
 .settings-nav-layer:last-child { margin-bottom: 0; }
 .settings-sidebar .settings-layer-heading { margin: 0; padding: 0 12px 6px; color: var(--cp-text-secondary); font-size: var(--settings-text-small); font-weight: 500; line-height: 20px; }
-.settings-nav-layer[aria-label='Agent 能力'] .settings-nav-group + .settings-nav-group { margin-top: 8px; }
 .settings-nav-item { height: 34px; padding: 0 12px; color: color-mix(in srgb, var(--cp-text) 88%, var(--cp-bg-elevated)); font-weight: 400; white-space: nowrap; }
 .settings-nav-icon { width: 16px; height: 16px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; color: var(--cp-text-secondary); }
 .back-button:hover,
