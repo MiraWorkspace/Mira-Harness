@@ -13,7 +13,7 @@ import type { McpConfigStore } from '../storage/mcpConfigStore'
 import type { MicroApp } from '../../src/types'
 import { invokeMiraFlowRequest, type MiraFlowRequestPort } from './miraFlowIpc'
 import { firstPartyAppManifests, validateFirstPartyAppManifest, type FirstPartyAppManifest } from '../../src/config/firstPartyApps'
-import { assertComposerFollowupMode, resolveComposerFollowupMode } from '../../src/config/composerPreferences'
+import { assertComposerFollowupMode, resolveComposerFollowupMode, assertComposerModelPickerStyle, resolveComposerModelPickerStyle } from '../../src/config/composerPreferences'
 import { FirstPartyGrantStore } from '../security/firstPartyGrant'
 import { parseFirstPartyHarnessCall, type HarnessAttachmentSaveResult } from '../../src/platform/firstPartyHarness'
 import type { HarnessRuntime } from '../services/harnessRuntime'
@@ -220,6 +220,7 @@ export function registerPlatformIpcHandlers({ computerSettings, remoteControl, d
   })
   ipcMain.handle('platform:save-preference', (_event, key: string, value: unknown) => {
     if (key === 'followupMode') assertComposerFollowupMode(value)
+    if (key === 'modelPickerStyle') assertComposerModelPickerStyle(value)
     const result = database.savePreference(key, value)
     if (key === 'themeMode') onThemePreferenceChanged?.()
     return result
@@ -401,8 +402,8 @@ export function registerPlatformIpcHandlers({ computerSettings, remoteControl, d
         return skillMarketplace.installed()
       }
       case 'composer.preferences': {
-        const { sendShortcut, showContextUsage, followupMode } = database.getSnapshot().preferences
-        return { sendShortcut, showContextUsage, followupMode: resolveComposerFollowupMode(followupMode) }
+        const { sendShortcut, showContextUsage, followupMode, modelPickerStyle } = database.getSnapshot().preferences
+        return { sendShortcut, showContextUsage, followupMode: resolveComposerFollowupMode(followupMode), modelPickerStyle: resolveComposerModelPickerStyle(modelPickerStyle) }
       }
       case 'sessions.history': return database.harness.queryHistory(call.query)
       case 'sessions.archived-snapshot': {

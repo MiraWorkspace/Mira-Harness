@@ -142,7 +142,7 @@ export class FirstPartyHarnessHost implements PilotHost {
   forkConversation = (id: string, messageId: string, requestId: string) => this.call<HarnessSession>('session.fork', { id, messageId, requestId })
   compactConversation = (sessionId: string, selection: ModelSelection) => this.call<HarnessContextCompactionResult>('context.compact', { sessionId, selection, submissionId: crypto.randomUUID() })
   listSessions = () => this.call<HarnessSessionSummary[]>('sessions.list')
-  getComposerPreferences = () => this.call<{ sendShortcut: SendShortcut; showContextUsage: boolean; followupMode?: 'queue' | 'guide' }>('composer.preferences')
+  getComposerPreferences = () => this.call<{ sendShortcut: SendShortcut; showContextUsage: boolean; followupMode?: 'queue' | 'guide'; modelPickerStyle?: 'combined' | 'separate' }>('composer.preferences')
   browseSkillMarket = (refresh = false) => this.call<HarnessSkillMarketCatalog>('marketplace.browse', { refresh })
   getSkillMarketDetail = (id: string) => this.call<HarnessSkillMarketDetail>('marketplace.detail', { id })
   installMarketSkill = (id: string) => this.call<HarnessSkillMarketItem>('marketplace.install', { id })

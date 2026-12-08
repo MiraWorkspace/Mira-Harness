@@ -34,6 +34,16 @@
           </el-select>
         </div>
         <div class="settings-row">
+          <div class="settings-row__copy">
+            <span class="settings-row__label">模型与思考选择方式</span>
+            <span class="settings-row__hint">选择在同一个面板中设置模型和思考强度，或分别设置。</span>
+          </div>
+          <el-select class="send-shortcut-picker" :model-value="modelPickerStyle" :disabled="Boolean(saving)" aria-label="模型与思考选择方式" @update:model-value="setModelPickerStyle">
+            <el-option label="联合" value="combined" />
+            <el-option label="分开" value="separate" />
+          </el-select>
+        </div>
+        <div class="settings-row">
           <div class="settings-row__copy"><span class="settings-row__label">允许对话生成图片</span><span class="settings-row__hint">允许 Mira 在执行任务时调用图片模型，并将结果保存到当前工作目录。</span></div>
           <el-switch :model-value="config.imageGenerationEnabled" :loading="permissionSaving" :disabled="!permissionConfigLoaded" aria-label="允许对话生成图片" @update:model-value="setImageGenerationEnabled" />
         </div>
@@ -84,7 +94,7 @@ import { onBeforeRouteLeave } from 'vue-router'
 import { computed, onMounted, ref } from 'vue'
 import { miraShortcutLabel } from '@/platform/workbenchShortcuts'
 import type { PermissionMode, SendShortcut } from '@/config/harness'
-import { resolveComposerFollowupMode } from '@/config/composerPreferences'
+import { resolveComposerFollowupMode, resolveComposerModelPickerStyle } from '@/config/composerPreferences'
 import { getPreference } from '@/platform'
 import { HARNESS_PERMISSION_OPTIONS } from '@/config/harnessPermissions'
 import { usePermissionSettings } from '../settings/usePermissionSettings'
@@ -99,12 +109,14 @@ const followupSaving = computed(() => saving.value === 'followupMode')
 const showContextUsage = computed(() => getPreference('showContextUsage', true))
 const sendShortcut = computed<SendShortcut>(() => getPreference<SendShortcut>('sendShortcut', 'enter') === 'mod-enter' ? 'mod-enter' : 'enter')
 const followupMode = computed(() => resolveComposerFollowupMode(getPreference('followupMode', 'queue')))
+const modelPickerStyle = computed(() => resolveComposerModelPickerStyle(getPreference('modelPickerStyle', 'combined')))
 const providers = ref<ModelProviderSummary[]>([])
 const imageModels = computed(() => providers.value.flatMap(provider => provider.enabled ? provider.models.filter(model => model.enabled && model.modelType === 'image').map(model => ({ providerId: provider.id, providerName: provider.name, modelId: model.id, modelName: model.name })) : []))
 const imageModelValue = computed(() => config.imageGenerationProviderId && config.imageGenerationModelId ? `${config.imageGenerationProviderId}/${config.imageGenerationModelId}` : '')
 function setShowContextUsage(value: boolean) { void save('showContextUsage', value) }
 function setSendShortcut(value: string) { void save('sendShortcut', value === 'enter' ? 'enter' : 'mod-enter') }
 function setFollowupMode(value: string) { if (value === 'queue' || value === 'guide') void save('followupMode', value) }
+function setModelPickerStyle(value: string) { if (value === 'combined' || value === 'separate') void save('modelPickerStyle', value) }
 function setGlobalDefaultMode(mode: PermissionMode) { void savePermission({ globalDefaultMode: mode }) }
 function setPermissionAvailability(key: 'autoApproveEnabled' | 'fullAccessEnabled', enabled: boolean) { void savePermission({ [key]: enabled }) }
 function setImageGenerationEnabled(value: boolean) { void savePermission({ imageGenerationEnabled: value }) }

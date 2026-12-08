@@ -14,6 +14,8 @@ import { MiraBrowserContexts } from '../apps/harness-react/src/components/compos
 import { MiraPresentationContexts } from '../apps/harness-react/src/components/composer/MiraPresentationContexts'
 import { parseMiraPresentationReferences, type MiraPresentationReference } from '../src/config/miraPresentation'
 import { MiraModelMenu } from '../apps/harness-react/src/components/composer/MiraModelMenu'
+import { MiraCombinedModelMenu } from '../apps/harness-react/src/components/composer/MiraCombinedModelMenu'
+import { ComposerRollingLabel } from '../apps/harness-react/src/components/composer/ComposerRollingLabel'
 import { ComposerControlHint } from '../apps/harness-react/src/components/composer/ComposerControlHint'
 import { MiraContextUsage } from '../apps/harness-react/src/components/composer/MiraContextUsage'
 import { miraBrowserPrompt } from '../apps/harness-react/src/lib/mira-browser-reference'
@@ -60,7 +62,7 @@ const emptyFiles = { entries: [], truncated: false } as HarnessWorkspaceFileSear
 const event = (key: string, modifiers: Record<string, unknown> = {}) => ({ key, keyCode: 0, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, isComposing: false, defaultPrevented: false, preventDefault: vi.fn(), stopPropagation: vi.fn(), ...modifiers })
 const listeners = new Map<string, Set<(event: ReturnType<typeof event>) => void>>()
 
-function fixture(options: { permissionConfig?: Promise<PermissionConfig>; history?: string[] | Promise<string[]>; search?: (id: string, query: string) => Promise<HarnessWorkspaceFileSearchResult>; files?: Promise<HarnessWorkspaceFileSearchResult>; preference?: 'enter' | 'mod-enter'; followupMode?: 'queue' | 'guide'; draftPreference?: Promise<unknown>; active?: boolean; keyboardActive?: boolean; interactionSlot?: React.ReactNode; queue?: boolean; queueActions?: boolean; submissionOptions?: boolean; attachments?: boolean; editorElement?: HTMLDivElement; navigationSaveFailed?: boolean; goals?: boolean; sideConversation?: boolean } = {}) {
+function fixture(options: { permissionConfig?: Promise<PermissionConfig>; history?: string[] | Promise<string[]>; search?: (id: string, query: string) => Promise<HarnessWorkspaceFileSearchResult>; files?: Promise<HarnessWorkspaceFileSearchResult>; preference?: 'enter' | 'mod-enter'; modelPickerStyle?: 'combined' | 'separate'; followupMode?: 'queue' | 'guide'; draftPreference?: Promise<unknown>; active?: boolean; keyboardActive?: boolean; interactionSlot?: React.ReactNode; queue?: boolean; queueActions?: boolean; submissionOptions?: boolean; attachments?: boolean; editorElement?: HTMLDivElement; navigationSaveFailed?: boolean; goals?: boolean; sideConversation?: boolean } = {}) {
   let savedPreference: unknown, hasSavedPreference = false
   const session = { version: 1 as const, id: 'current', title: 'Current', projectId: 'project', workingDirectory: '/project', permissionMode: 'default' as const, messages: [], toolCalls: [], createdAt: 1, updatedAt: 1, status: 'active' as const, pinned: false }
   const state: PilotState = { session, sessions: [session, { ...session, id: 'reference', title: '研究记录' }], projects: [{ id: 'project', name: 'Project', directory: '/project', directoryExists: true, createdAt: 1, updatedAt: 1 }], providers: [{ id: 'provider', providerKey: 'custom', name: 'Provider', endpoint: 'http://localhost', enabled: true, authMode: 'api-key', hasApiKey: true, createdAt: 1, updatedAt: 1, models: [{ id: 'model', enabled: true, reasoning: true, contextWindow: 1000 }] }], selection: { providerId: 'provider', modelId: 'model', thinkingLevel: 'medium' }, messages: [], running: false, runningSessionIds: [], unreadSessionIds: [], pendingPermissions: {} }
@@ -85,7 +87,7 @@ function fixture(options: { permissionConfig?: Promise<PermissionConfig>; histor
     listPlugins: vi.fn(async () => [{ id: 'review-kit@local', name: 'review-kit', description: 'Review tools', enabled: true, skills: [{ name: 'review', description: 'Review' }], unsupported: [], conflicts: [] }]),
     getSnapshot: () => state,
     getPreference: vi.fn(async () => hasSavedPreference ? structuredClone(savedPreference) : options.draftPreference ? await options.draftPreference : null),
-    getComposerPreferences: vi.fn(async () => ({ sendShortcut: options.preference || 'enter', showContextUsage: true, followupMode: options.followupMode || 'queue' })),
+    getComposerPreferences: vi.fn(async () => ({ sendShortcut: options.preference || 'enter', showContextUsage: true, followupMode: options.followupMode || 'queue', ...(options.modelPickerStyle !== 'combined' ? { modelPickerStyle: 'separate' as const } : {}) })),
     setPreference: vi.fn(async (_key: string, value: unknown) => { savedPreference = structuredClone(value); hasSavedPreference = true }), registerBeforeNavigation: vi.fn((_guard: () => Promise<void>) => () => undefined),
     onSessionDeleted: vi.fn((_listener: (id: string) => void) => () => undefined),
     supportsAttachments: options.attachments ?? false,
@@ -205,7 +207,7 @@ function fixture(options: { permissionConfig?: Promise<PermissionConfig>; histor
   const dialogProps = () => props((_, element) => element.type === Dialog.Root)
   const confirm = async (decision: 'retain' | 'discard') => { (props(props => props.className === `mira-composer-confirm__${decision === 'retain' ? 'send' : 'discard'}`).onClick as () => void)(); await drain() }
   const cancel = async () => { (dialogProps().onOpenChange as (open: boolean) => void)(false); await drain() }
-  const openPopups = () => { let count = 0; visit(tree, element => { if (element.type !== MiraModelMenu && element.props.open === true) count++ }); return count }
+  const openPopups = () => { let count = 0; visit(tree, element => { if (element.type !== MiraModelMenu && element.type !== MiraCombinedModelMenu && element.props.open === true) count++ }); return count }
   render()
   const queueProps = () => props((_, element) => element.type === HarnessMessageQueue)
   const attachmentProps = () => props((_, element) => element.type === MiraComposerAttachments)
@@ -3317,8 +3319,52 @@ describe('shipped Mira Composer contextual interactions', () => {
     const hint = view.props((props, element) => element.type === ComposerControlHint && React.isValidElement<Record<string, unknown>>(props.children) && props.children.props['aria-label'] === '模型')
     expect(hint.title).toBe(`Provider / ${label}`)
     const trigger = view.props(props => props['aria-label'] === '模型')
-    expect((trigger.children as React.ReactElement<{ children: string }>[]).find(child => child.type === 'span')?.props.children).toBe(label)
+    expect((trigger.children as React.ReactElement<{ value: string }>[]).find(child => child?.type === ComposerRollingLabel)?.props.value).toBe(label)
     expect(view.state.selection?.modelId).toBe('model')
+  })
+
+  it('updates the rolling model and reasoning labels in separate mode', async () => {
+    const view = fixture({ modelPickerStyle: 'separate' }); await view.drain()
+    const modelLabel = () => (view.props(props => props['aria-label'] === '模型').children as React.ReactElement<{ value: string }>[]).find(child => child?.type === ComposerRollingLabel)?.props.value
+    const thoughtLabel = () => (view.props(props => typeof props['aria-label'] === 'string' && props['aria-label'].startsWith('推理强度：')).children as React.ReactElement<{ value: string }>[]).find(child => child?.type === ComposerRollingLabel)?.props.value
+    expect(modelLabel()).toBe('model'); expect(thoughtLabel()).toBe('中')
+    view.state.providers[0].models.push({ id: 'next', name: '新模型', enabled: true, reasoning: true, contextWindow: 1000 })
+    view.state.selection = { providerId: 'provider', modelId: 'next', thinkingLevel: 'high' }
+    view.render(); await view.drain()
+    expect(modelLabel()).toBe('新模型'); expect(thoughtLabel()).toBe('高')
+  })
+
+  it('refreshes model picker style on host resume and ignores stale preference reads', async () => {
+    const view = fixture({ modelPickerStyle: 'combined' }); await view.drain()
+    const hasCombined = () => { try { view.props((_, element) => element.type === MiraCombinedModelMenu); return true } catch { return false } }
+    expect(hasCombined()).toBe(true)
+    const stale = deferred<{ sendShortcut: 'enter'; showContextUsage: boolean; followupMode: 'queue'; modelPickerStyle: 'separate' }>()
+    view.api.getComposerPreferences.mockImplementationOnce(() => stale.promise)
+    listeners.get('mira:composer-preferences-refresh')?.forEach(listener => listener(event('resume')))
+    view.api.getComposerPreferences.mockResolvedValueOnce({ sendShortcut: 'enter', showContextUsage: true, followupMode: 'queue', modelPickerStyle: 'separate' })
+    listeners.get('mira:composer-preferences-refresh')?.forEach(listener => listener(event('resume')))
+    await view.drain(); expect(hasCombined()).toBe(false)
+    view.api.getComposerPreferences.mockResolvedValueOnce({ sendShortcut: 'enter', showContextUsage: true, followupMode: 'queue' })
+    listeners.get('mira:composer-preferences-refresh')?.forEach(listener => listener(event('resume')))
+    await view.drain(); expect(hasCombined()).toBe(true)
+    stale.resolve({ sendShortcut: 'enter', showContextUsage: true, followupMode: 'queue', modelPickerStyle: 'separate' })
+    await view.drain(); expect(hasCombined()).toBe(true)
+  })
+
+  it('uses the combined picker by default and preserves model and reasoning shortcuts', async () => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32')
+    const view = fixture({ modelPickerStyle: 'combined' }); await view.drain()
+    const menu = () => view.props((_, element) => element.type === MiraCombinedModelMenu)
+    await view.dispatch('m', { ctrlKey: true, target: view.editorElement })
+    expect(menu().open).toBe(true)
+    expect(view.props(props => props['aria-label'] === '模型')['data-model-open']).toBe('true')
+    await view.dispatch('m', { ctrlKey: true, target: view.editorElement })
+    expect(menu().open).toBe(false)
+    expect(view.props(props => props['aria-label'] === '模型')['data-model-open']).toBeUndefined()
+    await view.dispatch('t', { ctrlKey: true, target: view.editorElement })
+    expect(view.api.select).toHaveBeenCalledWith({ providerId: 'provider', modelId: 'model', thinkingLevel: 'high' })
+    menu().onReasoning('low')
+    expect(view.api.select).toHaveBeenCalledWith({ providerId: 'provider', modelId: 'model', thinkingLevel: 'low' })
   })
 
   it('uses the selected provider model for the next submission while retaining reasoning (legacy host)', async () => {

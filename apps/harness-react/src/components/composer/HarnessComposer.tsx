@@ -21,6 +21,7 @@ import { applyComposerReasoning, COMPOSER_REASONING_CHOICES } from '../../lib/mo
 import { bestMiraSuggestionIndex, filterMiraSuggestions, findMiraPromptToken, formatMiraConversationReference, insertMiraPromptTrigger, miraPromptReplacementRange, nextMiraSuggestionIndex, type MiraPromptRange, type MiraPromptToken, type MiraPromptTrigger } from '../../lib/prompt-input-triggers'
 import { ComposerControlHint } from './ComposerControlHint'
 import { ComposerPermissionLabel } from './ComposerPermissionLabel'
+import { ComposerRollingLabel } from './ComposerRollingLabel'
 import { ComposerSuggestionPanel, type ComposerSuggestion, type ComposerSuggestionSection } from './ComposerSuggestionPanel'
 import { useComposerCatalogs } from './useComposerCatalogs'
 import { HarnessMessageQueue } from './HarnessMessageQueue'
@@ -38,6 +39,7 @@ import { MiraModelErrorBanner } from './MiraModelErrorBanner'
 import type { MiraBrowserElementReference } from '../../../../../src/platform/miraBrowserPicker'
 import { MiraBrowserContexts } from './MiraBrowserContexts'
 import { MiraModelMenu } from './MiraModelMenu'
+import { MiraCombinedModelMenu } from './MiraCombinedModelMenu'
 import { MiraContextUsage } from './MiraContextUsage'
 import { useMiraComposerMenuFocus } from '../../hooks/useMiraComposerMenuFocus'
 import { useMiraComposerToolbar } from '../../hooks/useMiraComposerToolbar'
@@ -177,6 +179,7 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
   const [sendShortcut, setSendShortcut] = useState<SendShortcut>('enter')
   const [showContextUsage, setShowContextUsage] = useState(true)
   const [followupMode, setFollowupMode] = useState<'queue' | 'guide'>('queue')
+  const [modelPickerStyle, setModelPickerStyle] = useState<'combined' | 'separate'>('combined')
   const editorRef = useRef<MiraPromptEditorHandle>(null)
   const toolbarRef = useMiraComposerToolbar(presentation.floating)
   const programmaticPromptChange = useRef(false)
@@ -678,11 +681,17 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
   }, [contextOpen, suggestionsOpen, draftKey])
   useEffect(() => {
     if (!active) return
-    let mounted = true
-    void controller.getComposerPreferences().then(value => {
-      if (mounted) { setSendShortcut(value.sendShortcut); setShowContextUsage(value.showContextUsage); setFollowupMode('followupMode' in value && value.followupMode === 'guide' ? 'guide' : 'queue') }
-    }, () => { if (mounted) setComposerError('输入偏好读取失败，暂使用 Enter 发送；重新打开 Harness 后重试') })
-    return () => { mounted = false }
+    let mounted = true, revision = 0
+    const refresh = () => {
+      // 返回设置页后 Composer 的 active 可能不变；恢复通知必须重新读取，且旧请求不能覆盖新偏好。
+      const current = ++revision
+      void controller.getComposerPreferences().then(value => {
+        if (mounted && current === revision) { setSendShortcut(value.sendShortcut); setShowContextUsage(value.showContextUsage); setFollowupMode('followupMode' in value && value.followupMode === 'guide' ? 'guide' : 'queue'); setModelPickerStyle('modelPickerStyle' in value && value.modelPickerStyle === 'separate' ? 'separate' : 'combined') }
+      }, () => { if (mounted && current === revision) setComposerError('输入偏好读取失败，暂使用 Enter 发送；重新打开 Harness 后重试') })
+    }
+    window.addEventListener('mira:composer-preferences-refresh', refresh)
+    refresh()
+    return () => { mounted = false; window.removeEventListener('mira:composer-preferences-refresh', refresh) }
   }, [controller, active])
   useEffect(() => { inlineAttachmentCache.current.clear() }, [editorKey])
   useEffect(() => {
@@ -1213,7 +1222,7 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
     if (commandId === 'files') await selectFiles(draftText)
     if (commandId === 'skills' || commandId === 'mcp') { contextOwnerRef.current = draftKey; setPanelFilter(commandId); setContextOpen(true) }
     if (commandId === 'model') setModelOpen(true)
-    if (commandId === 'thinking') setReasoningOpen(true)
+    if (commandId === 'thinking') { if (modelPickerStyle === 'combined') setModelOpen(true); else setReasoningOpen(true) }
     if (commandId === 'plan') selectPlanning(!planning)
     if (commandId === 'delegation') {
       const enabled = !(state.session?.delegationEnabled ?? draftDelegation)
@@ -1629,12 +1638,16 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
           </div></div>
           <div className="harness-composer__right-actions" data-mira-toolbar-trailing>
             {showContextUsage && <MiraContextUsage key={draftKey} usage={usage} contextWindow={selectedModel?.contextWindow} disabled={Boolean(!active || state.sessionLoading)} />}
+            {modelPickerStyle === 'combined' ? <Popover.Root open={active && modelOpen} onOpenChange={open => { setModelOpen(open && active); if (open) { closeSuggestions(); setModeOpen(false); setReasoningOpen(false) } }}>
+              <ComposerControlHint title="选择模型" shortcut={miraShortcutLabel('M')}><Popover.Trigger type="button" className="harness-composer__menu-trigger harness-composer__model-trigger mira-combined-model__trigger" data-model-open={active && modelOpen ? "true" : undefined} aria-label="模型" disabled={nextConfigBlocked}><Package size={16} className="mira-composer-model-icon" /><ComposerRollingLabel value={modelOpen ? '选择模型' : `${selectedModel?.modelName || selectedModel?.modelId || '选择模型'}${selectedModel?.reasoning ? ` ${reasoningLabel}` : ''}`} />{!modelOpen && <ChevronDown size={12} />}</Popover.Trigger></ComposerControlHint>
+              <MiraCombinedModelMenu open={active && modelOpen} models={availableModels} selected={selectedModel} reasoningLevel={reasoningLevel} container={portalContainer} disabled={nextConfigBlocked} shortcut={miraShortcutLabel('T')} onSelect={model => { if (!nextConfigBlocked && !busyRef.current) controller.select({ ...controller.getSnapshot().selection, providerId: model.providerId, modelId: model.modelId } satisfies ModelSelection) }} onReasoning={value => { if (nextConfigBlocked || busyRef.current) return; const selection = applyComposerReasoning(controller.getSnapshot().selection, selectedModel, value); if (selection) controller.select(selection) }} onManage={() => { setModelOpen(false); void controller.navigate('/settings/model-config') }} onReturnFocus={() => { if (activeRef.current) editorRef.current?.focus() }} onEscapeKeyDown={escapeConfigurationMenu} />
+            </Popover.Root> : <>
             <DropdownMenu.Root modal={false} open={active && modelOpen} onOpenChange={open => { setModelOpen(open && active); if (open) { closeSuggestions(); setModeOpen(false); setReasoningOpen(false) } }}>
-              <ComposerControlHint title={selectedModel ? `${selectedModel.providerName} / ${selectedModel.modelName || selectedModel.modelId}` : '选择模型'} shortcut={miraShortcutLabel('M')}><DropdownMenu.Trigger type="button" className="harness-composer__menu-trigger harness-composer__model-trigger" aria-label="模型" disabled={nextConfigBlocked}><Package size={16} className="mira-composer-model-icon" /><span>{selectedModel?.modelName || selectedModel?.modelId || '管理模型'}</span><ChevronDown size={12} /></DropdownMenu.Trigger></ComposerControlHint>
+              <ComposerControlHint title={selectedModel ? `${selectedModel.providerName} / ${selectedModel.modelName || selectedModel.modelId}` : '选择模型'} shortcut={miraShortcutLabel('M')}><DropdownMenu.Trigger type="button" className="harness-composer__menu-trigger harness-composer__model-trigger" aria-label="模型" disabled={nextConfigBlocked}><Package size={16} className="mira-composer-model-icon" /><ComposerRollingLabel key={draftKey} value={selectedModel?.modelName || selectedModel?.modelId || '管理模型'} /><ChevronDown size={12} /></DropdownMenu.Trigger></ComposerControlHint>
               <MiraModelMenu onEscapeKeyDown={escapeConfigurationMenu} open={active && modelOpen} ownerKey={draftKey} models={availableModels} selected={selectedModel} container={portalContainer} disabled={nextConfigBlocked} onSelect={model => { if (!nextConfigBlocked && !busyRef.current) controller.select({ ...controller.getSnapshot().selection, providerId: model.providerId, modelId: model.modelId } satisfies ModelSelection) }} onManage={() => void controller.navigate('/settings/model-config')} onReturnFocus={() => { if (activeRef.current) editorRef.current?.focus() }} />
             </DropdownMenu.Root>
             {selectedModel?.reasoning && <DropdownMenu.Root modal={false} open={active && reasoningOpen} onOpenChange={open => { setReasoningOpen(open && !nextConfigBlocked); if (open) { closeSuggestions(); setModeOpen(false); setModelOpen(false) } }}>
-              <ComposerControlHint title={`推理强度：${reasoningLabel}`} shortcut={miraShortcutLabel('T')}><DropdownMenu.Trigger type="button" data-mira-toolbar-priority="3" className="harness-composer__menu-trigger harness-composer__reasoning-trigger" aria-label={`推理强度：${reasoningLabel}`} disabled={nextConfigBlocked}><Brain size={16} /><i className="mira-composer-reasoning-meter" aria-hidden="true"><i style={{ height: `${Math.max(0, COMPOSER_REASONING_CHOICES.findIndex(item => item.value === reasoningLevel)) / (COMPOSER_REASONING_CHOICES.length - 1) * 100}%` }} /></i><span>{reasoningLabel}</span><ChevronDown size={12} /></DropdownMenu.Trigger></ComposerControlHint>
+              <ComposerControlHint title={`推理强度：${reasoningLabel}`} shortcut={miraShortcutLabel('T')}><DropdownMenu.Trigger type="button" data-mira-toolbar-priority="3" className="harness-composer__menu-trigger harness-composer__reasoning-trigger" aria-label={`推理强度：${reasoningLabel}`} disabled={nextConfigBlocked}><Brain size={16} /><i className="mira-composer-reasoning-meter" aria-hidden="true"><i style={{ height: `${Math.max(0, COMPOSER_REASONING_CHOICES.findIndex(item => item.value === reasoningLevel)) / (COMPOSER_REASONING_CHOICES.length - 1) * 100}%` }} /></i><ComposerRollingLabel key={draftKey} value={reasoningLabel} /><ChevronDown size={12} /></DropdownMenu.Trigger></ComposerControlHint>
               <DropdownMenu.Portal container={portalContainer}><DropdownMenu.Content align="end" side="top" sideOffset={4} className="harness-composer__menu harness-composer__reasoning-menu" {...reasoningMenuFocus.contentProps} onEscapeKeyDown={escapeConfigurationMenu}>
                 <DropdownMenu.Label className="harness-composer__menu-label">推理强度</DropdownMenu.Label>
                 <DropdownMenu.RadioGroup value={reasoningLevel} onValueChange={value => { if (nextConfigBlocked || busyRef.current) return; const selection = applyComposerReasoning(controller.getSnapshot().selection, selectedModel, value); if (selection) controller.select(selection) }}>
@@ -1642,6 +1655,7 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
                 </DropdownMenu.RadioGroup>
               </DropdownMenu.Content></DropdownMenu.Portal>
             </DropdownMenu.Root>}
+            </>}
             {referenceLoading && <LoaderCircle size={14} className="animate-spin" aria-label="正在读取引用对话" />}
             {state.running && !builtinSideInput && (!queueSupported || !hasInput) ? <ComposerControlHint title="停止任务" shortcut="Esc"><button type="button" className="harness-composer__send" aria-label="停止任务" disabled={!active} onClick={() => void controller.stop()}><Square size={14} fill="currentColor" /></button></ComposerControlHint> : <Tooltip.Root open={reverseSendHint || sendHintOpen} onOpenChange={setSendHintOpen}><Tooltip.Trigger asChild><button type="submit" className="harness-composer__send" aria-label={sendTitle} disabled={sendingBlocked || referenceLoading || attachmentBlocked || Boolean(failedUpload) || !hasInput} onClick={event => { pointerReverseRef.current = submissionOptionsSupported && state.running && (appleKeyboard ? event.metaKey : event.ctrlKey) }}>{busy || submitting.includes(draftKey) ? <LoaderCircle size={16} className="animate-spin" /> : <ArrowUp size={16} />}</button></Tooltip.Trigger><Tooltip.Portal container={portalContainer}><Tooltip.Content className="mira-composer-hint" side="top" sideOffset={6}>{sendTitle}<ShortcutKeys shortcut={reverseSendHint ? miraShortcutLabel('Enter') : sendKeyLabel} /></Tooltip.Content></Tooltip.Portal></Tooltip.Root>}
           </div>

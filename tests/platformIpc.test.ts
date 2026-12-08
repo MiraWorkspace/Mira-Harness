@@ -867,7 +867,7 @@ describe('platform IPC registration', () => {
     const { invoke, database } = register({ harnessRuntime: {} as never })
     database.getSnapshot.mockReturnValueOnce({ preferences: { sendShortcut: 'mod-enter', showContextUsage: false, secret: 'not-exposed' } } as never)
     const grantId = invoke('platform:create-first-party-grant', 'mira-harness') as string
-    expect(invoke('platform:first-party-harness', grantId, 'composer.preferences', undefined)).toEqual({ sendShortcut: 'mod-enter', showContextUsage: false, followupMode: 'queue' })
+    expect(invoke('platform:first-party-harness', grantId, 'composer.preferences', undefined)).toEqual({ sendShortcut: 'mod-enter', showContextUsage: false, followupMode: 'queue', modelPickerStyle: 'combined' })
   })
 
   it.each(['queue', 'guide'])('persists and projects the global %s follow-up preference without changing existing input preferences', followupMode => {
@@ -880,7 +880,7 @@ describe('platform IPC registration', () => {
     database.getSnapshot.mockImplementation(() => ({ preferences }) as never)
     expect(invoke('platform:save-preference', 'followupMode', followupMode)).toEqual({ key: 'followupMode', value: followupMode })
     const grantId = invoke('platform:create-first-party-grant', 'mira-harness') as string
-    expect(invoke('platform:first-party-harness', grantId, 'composer.preferences', undefined)).toEqual({ sendShortcut: 'mod-enter', showContextUsage: false, followupMode })
+    expect(invoke('platform:first-party-harness', grantId, 'composer.preferences', undefined)).toEqual({ sendShortcut: 'mod-enter', showContextUsage: false, followupMode, modelPickerStyle: 'combined' })
     expect(database.savePreference).toHaveBeenCalledExactlyOnceWith('followupMode', followupMode)
   })
 
@@ -888,7 +888,22 @@ describe('platform IPC registration', () => {
     const { invoke, database } = register({ harnessRuntime: {} as never })
     database.getSnapshot.mockReturnValueOnce({ preferences: { sendShortcut: 'enter', showContextUsage: true, followupMode } } as never)
     const grantId = invoke('platform:create-first-party-grant', 'mira-harness') as string
-    expect(invoke('platform:first-party-harness', grantId, 'composer.preferences', undefined)).toEqual({ sendShortcut: 'enter', showContextUsage: true, followupMode: 'queue' })
+    expect(invoke('platform:first-party-harness', grantId, 'composer.preferences', undefined)).toEqual({ sendShortcut: 'enter', showContextUsage: true, followupMode: 'queue', modelPickerStyle: 'combined' })
+    expect(database.savePreference).not.toHaveBeenCalled()
+  })
+
+  it.each(['combined', 'separate'])('persists and exposes model picker style %s', modelPickerStyle => {
+    const { invoke, database } = register({ harnessRuntime: {} as never })
+    database.getSnapshot.mockReturnValue({ preferences: { sendShortcut: 'enter', showContextUsage: true, modelPickerStyle } } as never)
+    invoke('platform:save-preference', 'modelPickerStyle', modelPickerStyle)
+    const grantId = invoke('platform:create-first-party-grant', 'mira-harness') as string
+    expect(invoke('platform:first-party-harness', grantId, 'composer.preferences', undefined)).toMatchObject({ modelPickerStyle })
+    expect(database.savePreference).toHaveBeenCalledWith('modelPickerStyle', modelPickerStyle)
+  })
+
+  it('rejects an invalid model picker style before writing', () => {
+    const { invoke, database } = register()
+    expect(() => invoke('platform:save-preference', 'modelPickerStyle', 'other')).toThrow('模型与思考选择方式只允许联合或分开')
     expect(database.savePreference).not.toHaveBeenCalled()
   })
 

@@ -91,7 +91,7 @@ export interface PilotHost {
   openBrowserExternal?(id: string, url: string, browserId?: string): Promise<void>
   onBrowserEvent(listener: (event: PilotBrowserEvent) => void): () => void
   navigate?(path: string): Promise<void>
-  getComposerPreferences?(): Promise<{ sendShortcut: SendShortcut; showContextUsage: boolean; followupMode?: 'queue' | 'guide' }>
+  getComposerPreferences?(): Promise<{ sendShortcut: SendShortcut; showContextUsage: boolean; followupMode?: 'queue' | 'guide'; modelPickerStyle?: 'combined' | 'separate' }>
   browseSkillMarket?(refresh?: boolean): Promise<HarnessSkillMarketCatalog>
   getSkillMarketDetail?(id: string): Promise<HarnessSkillMarketDetail>
   installMarketSkill?(id: string): Promise<HarnessSkillMarketItem>

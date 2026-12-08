@@ -1,6 +1,6 @@
 import { RESERVED_MENU_PATH_PREFIXES, RESERVED_MENU_PATHS } from './menus'
 import { isBuiltInMicroAppPackage } from './microApps'
-import { assertComposerFollowupMode } from './composerPreferences'
+import { assertComposerFollowupMode, assertComposerModelPickerStyle } from './composerPreferences'
 import type { MenuItem, MicroApp, PlatformSnapshot } from '@/types'
 
 export function flattenMenus(items: MenuItem[]): MenuItem[] {
@@ -80,6 +80,7 @@ export function validateMicroApps(apps: MicroApp[]) {
 export function validateSnapshot(snapshot: PlatformSnapshot) {
   if (!snapshot || !Array.isArray(snapshot.mainMenus) || !Array.isArray(snapshot.microApps)) throw new Error('配置快照格式无效')
   if (snapshot.preferences?.followupMode !== undefined) assertComposerFollowupMode(snapshot.preferences.followupMode)
+  if (snapshot.preferences?.modelPickerStyle !== undefined) assertComposerModelPickerStyle(snapshot.preferences.modelPickerStyle)
   validateMenus(snapshot.mainMenus)
   validateMicroApps(snapshot.microApps)
 }
