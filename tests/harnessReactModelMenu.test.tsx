@@ -123,6 +123,12 @@ describe('Mira provider model menu', () => {
     expect(document.querySelectorAll('[aria-label="支持推理"]')).toHaveLength(0)
     expect(document.querySelectorAll('[aria-label="当前模型"]')).toHaveLength(1)
   })
+  it('resolves explicitly selected built-in logos', async () => {
+    await fixture([{ providerId: 'custom-provider', providerKey: 'custom', providerName: 'magpie', modelId: 'model', reasoning: false, providerLogo: 'lobehub:magpie' }])
+    const logo = document.querySelector<HTMLImageElement>('[data-provider-id="custom-provider"] img')
+    expect(logo).not.toBeNull()
+    expect(logo?.getAttribute('src')).toBe('./assets/lobehub-icons/magpie.svg')
+  })
   it('resolves a built-in logo from provider key when the connection ID is opaque', async () => {
     await fixture([{ providerId: 'connection-id', providerKey: 'deepseek', providerName: '深度求索', modelId: 'deepseek-chat', reasoning: false }])
     expect(document.querySelector('[data-provider-id="connection-id"] img')).not.toBeNull()

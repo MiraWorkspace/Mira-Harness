@@ -58,7 +58,7 @@ const providerAvatar = (name: string) => {
 }
 
 export function ProviderLogo({ providerId, providerKey, providerSlug, providerName, providerLogo }: { providerId: string; providerKey?: string; providerSlug?: string; providerName: string; providerLogo?: string }) {
-  const customLogo = providerLogo?.startsWith('lobehub:') ? providerLogos[providerLogo.slice(8)] : providerLogo
+  const customLogo = providerLogo?.startsWith('lobehub:') ? providerLogos[providerLogo.slice(8)] || `./assets/lobehub-icons/${providerLogo.slice(8)}.svg` : providerLogo
   const logo = customLogo || providerLogos[providerKey || ''] || providerLogos[providerSlug || ''] || providerLogos[providerId]
   if (logo) return <span data-provider-id={providerId} className="mira-model-menu__provider-logo" aria-hidden="true"><img src={logo} alt="" /></span>
   const avatar = providerAvatar(providerName)

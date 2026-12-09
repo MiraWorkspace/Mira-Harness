@@ -16,6 +16,12 @@ const host = vi.hoisted(() => ({ api: undefined as any, preferences: {} as Recor
 vi.mock('vue', async importOriginal => ({ ...await importOriginal<typeof import('vue')>(), vModelText: {}, vModelCheckbox: {} }))
 vi.mock('@/platform', () => ({ getPlatformApi: () => host.api, getPreference: (key: string, fallback: unknown) => host.preferences[key] ?? fallback, savePreference: (key: string, value: unknown) => { host.preferences[key] = value } }))
 vi.mock('element-plus', () => ({ ElMessage: { success: vi.fn(), error: vi.fn(), warning: vi.fn() }, ElMessageBox: { confirm: host.confirm } }))
+vi.mock('@dnd-kit/vue/sortable', () => ({ isSortable: (source: unknown) => Boolean(source && typeof source === 'object' && 'initialIndex' in source) }))
+vi.mock('@dnd-kit/vue', () => ({
+  DragDropProvider: defineComponent({ emits: ['dragStart', 'dragEnd'], setup: (_, { slots, emit }) => () => h('drag-provider', { onDragEnd: (event: unknown) => emit('dragEnd', event) }, slots.default?.()) }),
+  KeyboardSensor: {}, PointerSensor: { configure: () => ({}) },
+}))
+vi.mock('../src/pages/backend/modelConfig/components/ProviderDragItem.vue', () => ({ default: defineComponent({ inheritAttrs: false, props: ['id', 'index', 'disabled'], setup: (_, { attrs, slots, expose }) => { expose({ refreshShape() {} }); return () => h('div', attrs, slots.default?.({ handle() {} })) } }) }))
 vi.mock('../src/pages/backend/settings/components/SettingsPageShell.vue', () => ({ default: { setup: (_: unknown, { slots }: any) => () => h('main', slots.default?.()) } }))
 vi.mock('../src/pages/backend/settings/components/SettingsTooltip.vue', () => ({ default: { setup: (_: unknown, { slots }: any) => () => h('tooltip', slots.default?.()) } }))
 vi.mock('../src/pages/backend/modelConfig/components/ModelCredentials.vue', () => ({ default: { render: () => null } }))
@@ -639,8 +645,7 @@ describe('two-level model service tree', () => {
     addInstance(); addInstance({ id: 'custom-2', name: '深度求索2' })
     const view = setup(); await drain()
     const event = { dataTransfer: { setData() {} }, preventDefault() {}, stopPropagation() {} }
-    ;(view.row('深度求索').props.onDragstart as Function)(event)
-    ;(view.row('智谱').props.onDrop as Function)(event)
+    ;(view.find(node => node.type === 'drag-provider').props.onDragEnd as Function)({ canceled: false, operation: { source: { id: 'deepseek', initialIndex: 1, index: 2 }, target: { id: 'deepseek' } } })
     await drain()
     expect(host.preferences.modelProviderOrder.slice(0, 2)).toEqual(['orcarouter', 'glm'])
     ;(view.row('深度求索1', 'instance').props.onDragstart as Function)(event)

@@ -8,19 +8,26 @@
           <input v-model="search" type="text" placeholder="搜索模型平台…" autocomplete="off">
         </div>
 
-        <div class="rail__list" role="tree" aria-label="模型服务商">
-          <div v-for="group in visibleGroups" :key="group.id" class="prov" role="treeitem" :aria-expanded="groupExpandable(group) ? expanded.includes(group.id) : undefined">
+        <DragDropProvider @drag-end="finishProviderDrag">
+          <div class="rail__list" role="tree" aria-label="模型服务商">
+          <ProviderDragItem
+            v-for="(group, index) in visibleGroups"
+            :key="group.id"
+            :id="group.id"
+            :index="index"
+            :disabled="Boolean(search.trim())"
+            class="prov"
+            role="treeitem"
+            :aria-expanded="groupExpandable(group) ? expanded.includes(group.id) : undefined"
+          >
+            <template #default="{ handle }">
             <div
               class="row row--provider"
               :class="{ 'is-active': !groupExpandable(group) && isProviderActive(group) }"
-              draggable="true"
               @click="onProviderClick(group)"
               @contextmenu="onProviderContext(group, $event)"
-              @dragstart="onProviderDragStart(group, $event)"
-              @dragover.prevent
-              @drop="onProviderDrop(group, $event)"
             >
-              <span class="row__grip" aria-hidden="true">
+              <span :ref="handle" class="row__grip" aria-hidden="true">
                 <AppIcon name="material-symbols:drag-indicator" />
               </span>
               <span class="row__logo">
@@ -95,10 +102,12 @@
                 </button>
               </div>
             </template>
-          </div>
+            </template>
+          </ProviderDragItem>
 
-          <p v-if="!visibleGroups.length" class="rail__empty">没有匹配的服务商</p>
-        </div>
+          </div>
+        </DragDropProvider>
+        <p v-if="!visibleGroups.length" class="rail__empty">没有匹配的服务商</p>
 
         <div class="rail__foot">
           <button class="rail__add" type="button" @click="openAddProvider">
@@ -429,6 +438,10 @@ import SettingsPageShell from '../settings/components/SettingsPageShell.vue'
 import ModelCredentials from './components/ModelCredentials.vue'
 import ModelEditorDialog from './components/ModelEditorDialog.vue'
 import ModelCapabilities from './components/ModelCapabilities.vue'
+import { DragDropProvider, type DragEndEvent } from '@dnd-kit/vue'
+import { isSortable } from '@dnd-kit/vue/sortable'
+import ProviderDragItem from './components/ProviderDragItem.vue'
+import { reorderProviders } from './providerDragSort'
 import orcaLogo from '@/asset/orca-logo-classic.png'
 import freeBadge from '@/asset/free.svg'
 
@@ -490,7 +503,6 @@ const blankForm = (): ModelProviderInput => ({
 })
 const form = reactive<ModelProviderInput>(blankForm())
 
-let draggedProvider: string | null = null
 let draggedInstance: { groupId: string, instanceId: string } | null = null
 let saveTimer: number | undefined
 
@@ -810,21 +822,16 @@ async function deleteProvider(group: ProviderGroup) {
 }
 
 /* ---------- 拖拽 ---------- */
-function onProviderDragStart(group: ProviderGroup, event: DragEvent) {
-  draggedProvider = group.id
-  event.dataTransfer?.setData('text/plain', group.id)
-}
-function onProviderDrop(target: ProviderGroup, event: DragEvent) {
-  event.preventDefault()
-  if (!draggedProvider || draggedProvider === target.id) return
-  const ids = groups.value.map(group => group.id)
-  const from = ids.indexOf(draggedProvider)
-  const to = ids.indexOf(target.id)
-  if (from < 0 || to < 0) return
-  ids.splice(to, 0, ...ids.splice(from, 1))
+function finishProviderDrag(event: DragEndEvent) {
+  if (event.canceled || search.value.trim()) return
+  const source = event.operation.source
+  const target = event.operation.target
+  if (!source || !target || !isSortable(source)) return
+  const original = groups.value.map(group => group.id)
+  const ids = reorderProviders(original, source.initialIndex, source.index)
+  if (ids.join('\0') === original.join('\0')) return
   order.value = ids
   savePreference(ORDER_KEY, ids)
-  draggedProvider = null
 }
 function onInstanceDragStart(groupId: string, instanceId: string, event: DragEvent) {
   draggedInstance = { groupId, instanceId }

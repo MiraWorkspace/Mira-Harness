@@ -21,6 +21,22 @@ export function miraSheetIntegration() {
   } }
 }
 
+export async function copyLobehubIcons(output) {
+  const source = resolve('node_modules/@lobehub/icons-static-svg/icons')
+  const files = (await readdir(source)).filter(file => file.endsWith('.svg')
+    && !file.includes('-text') && !file.includes('-brand')).sort()
+  const directory = resolve(output, 'assets/lobehub-icons')
+  await mkdir(directory, { recursive: true })
+  const brands = [...new Set(files.map(file => file.replace(/-color\.svg$/, '').replace(/\.svg$/, '')))].sort()
+  for (const brand of brands) {
+    const color = `${brand}-color.svg`
+    // Kimi's colored SVG has a black body; use its monochrome symbol in both themes.
+    const sourceFile = brand === 'kimi' ? `${brand}.svg` : files.includes(color) ? color : `${brand}.svg`
+    if (!files.includes(sourceFile)) continue
+    await copyFile(resolve(source, sourceFile), resolve(directory, `${brand}.svg`))
+  }
+}
+
 // The pinned Word library otherwise falls back to main-thread parsing when its
 // module worker cannot be constructed inside the sandbox. Fail explicitly instead.
 export function miraWordIntegration() {
@@ -59,6 +75,7 @@ export async function pruneHarnessChunks(output, outputs) {
 async function buildHarnessReact() {
   const output = resolve('dist/harness-react-app')
   await mkdir(output, { recursive: true })
+  await copyLobehubIcons(output)
   // PDF.js stays lazy; ship the worker and fonts locally for offline desktop reading.
   const pdfAssets = resolve(output, 'pdfjs')
   await mkdir(pdfAssets, { recursive: true })
