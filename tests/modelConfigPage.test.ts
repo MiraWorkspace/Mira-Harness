@@ -644,12 +644,11 @@ describe('two-level model service tree', () => {
   it('persists provider and instance drag ordering without success notifications', async () => {
     addInstance(); addInstance({ id: 'custom-2', name: '深度求索2' })
     const view = setup(); await drain()
-    const event = { dataTransfer: { setData() {} }, preventDefault() {}, stopPropagation() {} }
     ;(view.find(node => node.type === 'drag-provider').props.onDragEnd as Function)({ canceled: false, operation: { source: { id: 'deepseek', initialIndex: 1, index: 2 }, target: { id: 'deepseek' } } })
     await drain()
     expect(host.preferences.modelProviderOrder.slice(0, 2)).toEqual(['orcarouter', 'glm'])
-    ;(view.row('深度求索1', 'instance').props.onDragstart as Function)(event)
-    ;(view.row('深度求索2', 'instance').props.onDrop as Function)(event)
+    const dragProviders = view.all().filter(node => node.type === 'drag-provider')
+    ;(dragProviders[1]!.props.onDragEnd as Function)({ canceled: false, operation: { source: { id: 'custom', initialIndex: 1, index: 0 }, target: { id: 'custom' } } })
     await drain()
     expect(view.children()).toEqual(['深度求索1', '深度求索2', '深度求索'])
     expect(host.preferences['modelInstanceOrder:deepseek']).toEqual(['custom', 'custom-2', 'default'])

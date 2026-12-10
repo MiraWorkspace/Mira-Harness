@@ -15,6 +15,7 @@
             :key="group.id"
             :id="group.id"
             :index="index"
+            group="model-providers"
             :disabled="Boolean(search.trim())"
             class="prov"
             role="treeitem"
@@ -60,47 +61,54 @@
             </div>
 
             <template v-if="groupExpandable(group) && expanded.includes(group.id)">
-              <div class="kids" role="group">
-                <div
-                  v-for="instance in group.instances"
-                  :key="instance.id"
-                  class="row row--instance"
-                  role="treeitem"
-                  :aria-selected="instance.id === selectedId"
-                  :class="{ 'is-active': instance.id === selectedId }"
-                  draggable="true"
-                  @click="selectInstance(instance.id)"
-                  @contextmenu="onInstanceContext(instance, $event)"
-                  @dragstart="onInstanceDragStart(group.id, instance.id, $event)"
-                  @dragover.prevent
-                  @drop="onInstanceDrop(group.id, instance.id, $event)"
-                >
-                  <span class="row__grip" aria-hidden="true">
-                    <AppIcon name="material-symbols:drag-indicator" />
-                  </span>
-                  <span class="row__logo row__logo--sm">
-                    <AiBrandIcon :provider="group.id" :name="instance.builtin ? instance.name : group.name" :custom-logo="group.logo" :letter-avatar="!isBuiltinProvider(group)" />
-                  </span>
-                  <span class="row__name">{{ instance.name }}</span>
-                  <span class="row__slot">
-                    <i v-if="instanceEnabled(instance)" class="dot" />
-                    <button
-                      v-if="!instance.builtin"
-                      class="slot-btn"
-                      type="button"
-                      :aria-label="`${instance.name} 操作`"
-                      @click.stop="openInstanceMenu(instance, $event)"
-                    >
-                      <AppIcon name="lucide:ellipsis-vertical" />
-                    </button>
-                  </span>
-                </div>
+              <DragDropProvider @drag-end="event => finishInstanceDrag(group, event)">
+                <div class="kids" role="group">
+                  <ProviderDragItem
+                    v-for="(instance, instanceIndex) in group.instances"
+                    :key="instance.id"
+                    :id="instance.id"
+                    :index="instanceIndex"
+                    :group="`model-provider-instances:${group.id}`"
+                    root-class="instance-drag-item"
+                  >
+                    <template #default="{ handle }">
+                      <div
+                        class="row row--instance"
+                        role="treeitem"
+                        :aria-selected="instance.id === selectedId"
+                        :class="{ 'is-active': instance.id === selectedId }"
+                        @click="selectInstance(instance.id)"
+                        @contextmenu="onInstanceContext(instance, $event)"
+                      >
+                        <span :ref="handle" class="row__grip" aria-hidden="true">
+                          <AppIcon name="material-symbols:drag-indicator" />
+                        </span>
+                        <span class="row__logo row__logo--sm">
+                          <AiBrandIcon :provider="group.id" :name="instance.builtin ? instance.name : group.name" :custom-logo="group.logo" :letter-avatar="!isBuiltinProvider(group)" />
+                        </span>
+                        <span class="row__name">{{ instance.name }}</span>
+                        <span class="row__slot">
+                          <i v-if="instanceEnabled(instance)" class="dot" />
+                          <button
+                            v-if="!instance.builtin"
+                            class="slot-btn"
+                            type="button"
+                            :aria-label="`${instance.name} 操作`"
+                            @click.stop="openInstanceMenu(instance, $event)"
+                          >
+                            <AppIcon name="lucide:ellipsis-vertical" />
+                          </button>
+                        </span>
+                      </div>
+                    </template>
+                  </ProviderDragItem>
 
-                <button class="add-instance" type="button" draggable="false" @click="openAddInstance(group)">
-                  <AppIcon name="Plus" />
-                  <span>添加 {{ group.name }} 实例</span>
-                </button>
-              </div>
+                  <button class="add-instance" type="button" draggable="false" @click="openAddInstance(group)">
+                    <AppIcon name="Plus" />
+                    <span>添加 {{ group.name }} 实例</span>
+                  </button>
+                </div>
+              </DragDropProvider>
             </template>
             </template>
           </ProviderDragItem>
@@ -503,7 +511,6 @@ const blankForm = (): ModelProviderInput => ({
 })
 const form = reactive<ModelProviderInput>(blankForm())
 
-let draggedInstance: { groupId: string, instanceId: string } | null = null
 let saveTimer: number | undefined
 
 /* ---------- 分组 ---------- */
@@ -833,28 +840,19 @@ function finishProviderDrag(event: DragEndEvent) {
   order.value = ids
   savePreference(ORDER_KEY, ids)
 }
-function onInstanceDragStart(groupId: string, instanceId: string, event: DragEvent) {
-  draggedInstance = { groupId, instanceId }
-  event.stopPropagation()
-}
-function onInstanceDrop(groupId: string, instanceId: string, event: DragEvent) {
-  event.preventDefault()
-  event.stopPropagation()
-  if (!draggedInstance || draggedInstance.groupId !== groupId || draggedInstance.instanceId === instanceId) return
-  const group = groups.value.find(item => item.id === groupId)
-  if (!group) return
+function finishInstanceDrag(group: ProviderGroup, event: DragEndEvent) {
+  if (event.canceled) return
+  const source = event.operation.source
+  if (!source || !isSortable(source)) return
   const ids = group.instances.map(item => item.id)
-  const from = ids.indexOf(draggedInstance.instanceId)
-  const to = ids.indexOf(instanceId)
-  if (from < 0 || to < 0) return
-  ids.splice(to, 0, ...ids.splice(from, 1))
+  const reorderedIds = reorderProviders(ids, source.initialIndex, source.index)
+  if (reorderedIds.join('\0') === ids.join('\0')) return
   // 实例顺序保存在本地偏好中，与服务商顺序同机制。
-  const source = records.value.filter(record => ids.includes(record.id))
-  const sorted = ids.map(id => source.find(record => record.id === id)!)
+  const sourceRecords = records.value.filter(record => reorderedIds.includes(record.id))
+  const sorted = reorderedIds.map(id => sourceRecords.find(record => record.id === id)!)
   let index = 0
-  records.value = records.value.map(record => ids.includes(record.id) ? sorted[index++]! : record)
-  savePreference(`modelInstanceOrder:${groupId}`, ids)
-  draggedInstance = null
+  records.value = records.value.map(record => reorderedIds.includes(record.id) ? sorted[index++]! : record)
+  savePreference(`modelInstanceOrder:${group.id}`, reorderedIds)
 }
 
 /* ---------- 模型 ---------- */

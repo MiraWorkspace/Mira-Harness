@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { useSortableProvider } from '../composables/useSortableProvider'
 
-const props = defineProps<{ id: string; index: number; disabled?: boolean }>()
+const props = defineProps<{ id: string; index: number; group?: string; rootClass?: string; disabled?: boolean }>()
 const { element, handle } = useSortableProvider({
   id: () => props.id,
   index: () => props.index,
+  group: () => props.group || 'model-providers',
   disabled: () => Boolean(props.disabled),
 })
 
@@ -18,7 +19,7 @@ function setHandle(value: unknown) {
 </script>
 
 <template>
-  <div :ref="setElement" class="prov">
+  <div :ref="setElement" :class="rootClass || 'prov'">
     <slot :handle="setHandle" />
   </div>
 </template>
