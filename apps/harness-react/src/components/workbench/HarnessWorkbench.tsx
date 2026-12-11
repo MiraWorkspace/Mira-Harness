@@ -9,7 +9,7 @@ import { createContext, createElement, memo, useCallback, useContext, useEffect,
 import { Group as MiraPanelGroup, Panel as MiraPanel, Separator as MiraPanelSeparator } from 'react-resizable-panels'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import * as Tooltip from '@radix-ui/react-tooltip'
-import { ArrowDown, ArrowLeft, ArrowRight, Blocks, BookOpen, CalendarClock, ChevronDown, CircleAlert, FileText, FolderOpen, Globe2, LoaderCircle, Moon, MoreHorizontal, PanelRightOpen, Plus, RotateCw, Search, Settings, ShieldCheck, Sun, TerminalSquare, X } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, Blocks, BookOpen, CalendarClock, ChevronDown, CircleAlert, FileText, FolderOpen, Globe2, LoaderCircle, Moon, MoreHorizontal, PanelRightOpen, Paperclip, Plus, RotateCw, Search, Settings, ShieldCheck, Sun, TerminalSquare, X } from 'lucide-react'
 import { type HarnessMessage, type HarnessSession, type HarnessSessionSummary, type HarnessSideConversationInput, type ToolCallRecord } from '../../../../../src/config/harness'
 import { miraAppNavigationShortcut, type MiraAppNavigationSnapshot, type MiraAppNavigationTarget } from '../../../../../src/platform/appNavigation'
 import { isMiraPrimaryModifier, miraPrimaryKeyShortcuts } from '../../../../../src/platform/workbenchShortcuts'
@@ -84,6 +84,7 @@ import { cn } from '../../lib/utils'
 import { useWorkspaceWatch, workspaceWatchPaths } from '../../lib/workspace-watch'
 import { useMiraPaneGeometry } from '../../hooks/useMiraPaneGeometry'
 import { useMiraCommandShortcut } from '../../hooks/useMiraCommandShortcut'
+import { useMiraFileDropZone } from '../../hooks/useMiraFileDropZone'
 import { miraSessionPlans } from '../../../../../src/config/miraSessionPlans'
 import { MiraPlanDetail } from '../workspace/MiraPlanDetail'
 import { MiraModelTracePane } from '../workspace/MiraModelTracePane'
@@ -199,6 +200,7 @@ export function HarnessWorkbench({ controller }: { controller: PilotController }
     }
   }, [workspaceOpen])
   const composerRef = useRef<HarnessComposerHandle>(null)
+  const fileDropZone = useMiraFileDropZone(composerRef, mainView === 'conversation' && !commandCenterOpen)
   const messageViewportRef = useRef<HTMLDivElement>(null)
   const conversationScrollActions = useRef<ConversationScrollActions | null>(null)
   const conversationTimelineActions = useRef<ConversationTimelineActions | null>(null)
@@ -1357,7 +1359,8 @@ export function HarnessWorkbench({ controller }: { controller: PilotController }
           <MiraTaskGrid layout={taskLayout} focusedPane={activeTaskPane === 'main' ? MIRA_PRIMARY_TASK_PANE : activeTaskPane} onFocusPane={id => setFocusedPane(id === MIRA_PRIMARY_TASK_PANE ? 'main' : id)} active={mainView === 'conversation' && !state.sessionLoading && !commandCenterOpen} canPlace={taskPaneEntry.canDrag} onPlace={(id, anchor, side) => openTaskPane(id, false, undefined, { anchor, side })} onResize={layout => updateTaskWorkspace(current => ({ ...current, taskLayout: layout }))}>
           <main key={MIRA_PRIMARY_TASK_PANE} data-mira-task-leaf={MIRA_PRIMARY_TASK_PANE} tabIndex={-1} className="mira-thread-panel mira-thread-terminal-frame flex min-h-0 min-w-0 flex-1 flex-col bg-background" data-draft={!hasTaskProgress} hidden={mainView !== 'conversation'} style={mainView !== 'conversation' ? { display: 'none' } : undefined}>
 
-            <div className="mira-conversation-layout @container/conversation relative flex min-h-0 flex-1 flex-col" onPointerDownCapture={() => setFocusedPane('main')} onFocusCapture={() => setFocusedPane('main')}>
+            <div className="mira-conversation-layout @container/conversation relative flex min-h-0 flex-1 flex-col" onPointerDownCapture={() => setFocusedPane('main')} onFocusCapture={() => setFocusedPane('main')} {...fileDropZone.dropZoneProps}>
+              {fileDropZone.dragActive && <div className="mira-conversation-drop-hint" role="status"><Paperclip size={20} /><span>释放以添加文件或文件夹</span></div>}
               <MiraTaskFind active={mainView === 'conversation' && !commandCenterOpen} keyboardActive={focusedPane === 'main'} sessionId={workspaceSessionId} loading={Boolean(state.sessionLoading)} requestId={findRequest} messages={rendererMessages} liveMessageId={state.session?.activeRun ? streamMessage?.id : undefined} changes={changes} viewportRef={messageViewportRef} timelineRef={conversationTimelineActions} changesRef={changesFindRef} onOpenChanges={async changeId => { try { await openWorkspaceTab('changes'); if (changeId) updateWorkspace(current => ({ ...current, selectedChangeId: changeId })) } catch (error) { controller.reportError(error) } }} />
               <MiraSelectionActions rootRef={messageViewportRef} sessionId={workspaceSessionId} enabled={mainView === 'conversation' && !commandCenterOpen && !state.sessionLoading} onAdd={reference => composerRef.current?.addConversationSelection(reference) ?? false} onSideConversation={controller.supportsSideConversations ? openSideConversation : undefined} />
               <MiraTaskTransition draft={!hasTaskProgress} ready={state.initialized !== false && navigation.ready}>

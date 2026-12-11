@@ -17,11 +17,12 @@ type Props = {
   onSelect: (model: MiraModelOption) => void
   onReasoning: (value: string) => void
   onManage: () => void
+  onRequestClose: () => void
   onReturnFocus: () => void
   onEscapeKeyDown: (event: KeyboardEvent) => void
 }
 
-export function MiraCombinedModelMenu({ open, models, selected, reasoningLevel, disabled, container, shortcut, onSelect, onReasoning, onManage, onReturnFocus, onEscapeKeyDown }: Props) {
+export function MiraCombinedModelMenu({ open, models, selected, reasoningLevel, disabled, container, shortcut, onSelect, onReasoning, onManage, onRequestClose, onReturnFocus, onEscapeKeyDown }: Props) {
   const [providerId, setProviderId] = useState(selected?.providerId ?? '')
   const [query, setQuery] = useState('')
   const [providersOpen, setProvidersOpen] = useState(false)
@@ -59,7 +60,7 @@ export function MiraCombinedModelMenu({ open, models, selected, reasoningLevel, 
     <div className="harness-composer__menu-separator" />
     <div className="mira-combined-model__search"><span>模型</span><Search size={15} /><input aria-label="搜索模型" placeholder="搜索模型..." value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'ArrowDown' && !event.nativeEvent.isComposing) { event.preventDefault(); list.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus() } }} /></div>
     <div ref={list} className="mira-model-menu__list" role="listbox" aria-label="模型" onKeyDown={event => { if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return; const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')); const index = buttons.indexOf(document.activeElement as HTMLButtonElement); const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length; if (buttons[next]) { event.preventDefault(); buttons[next].focus() } }}>
-      {filtered.map(model => <button type="button" role="option" aria-selected={selected?.providerId === model.providerId && selected?.modelId === model.modelId} className="mira-combined-model__option" key={JSON.stringify([model.providerId, model.modelId])} disabled={disabled} onClick={() => onSelect(model)}><span>{model.modelName || model.modelId}</span>{selected?.providerId === model.providerId && selected?.modelId === model.modelId && <i className="mira-model-menu__dot" aria-hidden="true" />}</button>)}
+      {filtered.map(model => <button type="button" role="option" aria-selected={selected?.providerId === model.providerId && selected?.modelId === model.modelId} className="mira-combined-model__option" key={JSON.stringify([model.providerId, model.modelId])} disabled={disabled} onClick={() => { onSelect(model); onRequestClose() }}><span>{model.modelName || model.modelId}</span>{selected?.providerId === model.providerId && selected?.modelId === model.modelId && <i className="mira-model-menu__dot" aria-hidden="true" />}</button>)}
       {!filtered.length && <span className="harness-composer__menu-empty">{models.length ? '没有匹配的模型' : '请先在设置中配置模型'}</span>}
     </div>
     {selected?.reasoning && currentGroup && <><div className="harness-composer__menu-separator" /><div className="mira-combined-model__effort"><div><span>思考强度</span><strong data-max={currentIndex === COMPOSER_REASONING_CHOICES.length - 1 || undefined}><ComposerRollingLabel value={COMPOSER_REASONING_CHOICES[currentIndex]?.label ?? '未选择'} /></strong><kbd>{shortcut}</kbd></div><ComposerThoughtSlider key={`${selected.providerId}:${selected.modelId}`} value={reasoningLevel} disabled={disabled} onChange={onReasoning} /></div></>}

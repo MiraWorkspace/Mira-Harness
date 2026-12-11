@@ -1521,6 +1521,33 @@ describe('group draft lifecycle in the shipped Composer', () => {
     expect(view.api.prepare).not.toHaveBeenCalled()
   })
 
+  it('restores typing focus and caret after button or drag attachments finish, without stealing focus when the editor was idle', async () => {
+    const view = focusFixture({ attachments: true }); await view.drain()
+    vi.stubGlobal('FileReader', class { result = 'data:text/plain;base64,dGV4dA=='; onload?: () => void; readAsDataURL() { Promise.resolve().then(() => this.onload?.()) } })
+    const drop = (name: string) => ({ dataTransfer: { types: ['Files'], files: [new File(['text'], name, { type: 'text/plain' })] }, preventDefault: vi.fn(), stopPropagation: vi.fn() })
+    const formDrop = () => view.props((_, element) => element.type === 'form').onDrop as (event: unknown) => void
+    await view.type('正在输入')
+    view.editorElement.focus()
+    expect(view.dom.document.activeElement).toBe(view.editorElement)
+    formDrop()(drop('dragged.txt')); await view.drain(); view.frame()
+    expect(view.dom.document.activeElement).toBe(view.editorElement)
+    expect(view.promptSelection).toEqual({ start: '正在输入'.length, end: '正在输入'.length })
+    view.outside.focus()
+    formDrop()(drop('idle.txt')); await view.drain(); view.frame()
+    expect(view.dom.document.activeElement).toBe(view.outside)
+    view.api.selectAttachments.mockClear()
+    view.outside.focus()
+    view.render()
+    await view.plus(); await view.select('attach-files'); await view.drain(); view.frame()
+    expect(view.api.selectAttachments).toHaveBeenCalledOnce()
+    expect(view.dom.document.activeElement).toBe(view.outside)
+    view.editorElement.focus()
+    view.render()
+    await view.plus(); await view.select('attach-files'); await view.drain(); view.frame()
+    expect(view.dom.document.activeElement).toBe(view.editorElement)
+    view.unmount()
+  })
+
   it('prefills a market plugin in the standard task draft, preserving text and references without sending', async () => {
     const view = focusFixture({ draftPreference: Promise.resolve({ draft: { id: 'saved' }, drafts: { draft: '已有草稿' } }) }); await view.drain()
     expect(await view.handle.current!.startDraft(undefined, undefined, () => true, 'review-kit@local')).toBe(true)
@@ -2058,12 +2085,40 @@ describe('shipped Mira Composer contextual interactions', () => {
   it('handles file drops on the Composer and never imports while hidden', async () => {
     const view = fixture({ attachments: true }); await view.drain()
     vi.stubGlobal('FileReader', class { result = 'data:text/plain;base64,dGV4dA=='; onload?: () => void; readAsDataURL() { Promise.resolve().then(() => this.onload?.()) } })
-    const drop = { dataTransfer: { types: ['Files'], files: [new File(['text'], 'notes.txt', { type: 'text/plain' })] }, preventDefault: vi.fn() }
+    const drop = { dataTransfer: { types: ['Files'], files: [new File(['text'], 'notes.txt', { type: 'text/plain' })] }, preventDefault: vi.fn(), stopPropagation: vi.fn() }
     ;(view.props((_, element) => element.type === 'form').onDrop as (event: unknown) => void)(drop); await view.drain()
     expect(drop.preventDefault).toHaveBeenCalledOnce(); expect(view.api.importAttachments).toHaveBeenCalledWith('current', [{ name: 'notes.txt', mediaType: 'text/plain', data: 'dGV4dA==' }])
     await view.setActive(false)
     ;(view.props((_, element) => element.type === 'form').onDrop as (event: unknown) => void)(drop); await view.drain()
     expect(view.api.importAttachments).toHaveBeenCalledTimes(1)
+  })
+  it('accepts conversation-area drops through the handle with the saved draft and refuses them while inactive', async () => {
+    const view = fixture({ attachments: true }); await view.drain()
+    vi.stubGlobal('FileReader', class { result = 'data:text/plain;base64,dGV4dA=='; onload?: () => void; readAsDataURL() { Promise.resolve().then(() => this.onload?.()) } })
+    await view.type('保留的草稿')
+    const files = [new File(['text'], 'dropped.txt', { type: 'text/plain' })]
+    expect(await view.handle.current!.acceptDroppedFiles(files)).toBe(true)
+    await view.drain()
+    expect(view.api.importAttachments).toHaveBeenCalledWith('current', [{ name: 'dropped.txt', mediaType: 'text/plain', data: 'dGV4dA==' }])
+    expect(view.attachmentPaths()).toEqual(['mira-attachment:paste'])
+    expect(view.text()).toContain('保留的草稿')
+    await view.setActive(false)
+    expect(await view.handle.current!.acceptDroppedFiles(files)).toBe(false)
+    await view.drain()
+    expect(view.api.importAttachments).toHaveBeenCalledTimes(1)
+  })
+  it('stops Composer file drag events from bubbling to the conversation drop zone', async () => {
+    const view = fixture({ attachments: true }); await view.drain()
+    const form = view.props((_, element) => element.type === 'form')
+    const drag = () => ({ dataTransfer: { types: ['Files'], files: [], dropEffect: '' }, defaultPrevented: false, preventDefault: vi.fn(), stopPropagation: vi.fn() })
+    const enter = drag(), over = drag(), drop = drag()
+    ;(form.onDragEnter as (event: unknown) => void)(enter)
+    ;(form.onDragOver as (event: unknown) => void)(over)
+    ;(form.onDrop as (event: unknown) => void)(drop)
+    expect(enter.stopPropagation).toHaveBeenCalledOnce()
+    expect(over.stopPropagation).toHaveBeenCalledOnce()
+    expect(drop.stopPropagation).toHaveBeenCalledOnce()
+    await view.drain()
   })
   it('sends an attachment-only idle draft and preserves attachment-only retry metadata', async () => {
     const image = { path: 'mira-attachment:fixture', name: '截图.png', mediaType: 'image/png', size: 70 }

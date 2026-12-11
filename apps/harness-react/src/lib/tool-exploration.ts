@@ -6,6 +6,7 @@ const EXPLORATION_TOOLS = new Map<string, MiraExplorationKind>([['read', 'read']
 function explorationKind(tool: ToolCallRecord) { return EXPLORATION_TOOLS.get(tool.tool) ?? miraCommandExplorationKind(tool) }
 export function isMiraExplorationTool(tool: ToolCallRecord) { return Boolean(explorationKind(tool)) }
 export function miraExplorationLabel(tool: ToolCallRecord) {
+  if (tool.imageRef) return '查看图片'
   const kind = explorationKind(tool)
   return kind === 'read' ? '读取' : kind === 'list' ? '查询目录' : kind === 'search' ? '搜索' : undefined
 }
@@ -45,9 +46,11 @@ export function miraAssistantWorkItems(message: HarnessMessage, toolsById: Reado
 
 export function miraExplorationSummary(tools: readonly ToolCallRecord[]) {
   const counts = { read: 0, list: 0, search: 0 }
+  let images = 0
   for (const tool of tools) {
+    if (tool.imageRef && tool.status === 'ok') { images++; continue }
     const kind = explorationKind(tool)
     if (kind) counts[kind]++
   }
-  return [counts.search && `${counts.search} 次搜索`, counts.list && `${counts.list} 次目录查询`, counts.read && `${counts.read} 次读取`].filter(Boolean).join('、')
+  return [counts.search && `${counts.search} 次搜索`, counts.list && `${counts.list} 次目录查询`, counts.read && `${counts.read} 次读取`, images && `已查看 ${images} 张图片`].filter(Boolean).join('、')
 }

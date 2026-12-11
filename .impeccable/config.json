@@ -47,6 +47,12 @@
         ],
         "createdAt": "2026-11-03T07:39:36.687Z",
         "reason": "user confirmed: retain the existing new-task button width animation and suppress its warning"
+      },
+      {
+        "rule": "bounce-easing",
+        "value": "cubic-bezier(.2, 1.3, .35, 1)",
+        "createdAt": "2026-12-11T07:20:10.695Z",
+        "reason": "Intentional magnetic spring snap in ComposerThoughtSlider replicating the ChatGPT reasoning slider the user supplied as screenshot acceptance reference (2026-12-08 session, commit 09a96711); predates current task"
       }
     ]
   }

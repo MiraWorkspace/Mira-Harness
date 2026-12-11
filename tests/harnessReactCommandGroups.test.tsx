@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HarnessMessage, HarnessMessagePart, ToolCallRecord } from '../src/config/harness'
 import { AssistantMessageParts } from '../apps/harness-react/src/components/conversation/AssistantMessageParts'
 import { MiraConversationDetailMemory, MiraConversationDetails } from '../apps/harness-react/src/components/conversation/MiraConversationDetails'
+import { MiraConversationContext } from '../apps/harness-react/src/components/conversation/MiraConversationMessages'
 import { miraAssistantWorkItems } from '../apps/harness-react/src/lib/tool-exploration'
 
 let root: Root | undefined
@@ -23,6 +24,42 @@ describe('authoritative command stages', () => {
     const tools = [read, bash('find', 'rg Mira src && ls src'), bash('source', "sed -n '1,80p' src/main.ts"), bash('directory', 'ls src')]
     expect(work(tools).map(item => item.kind)).toEqual(['exploration'])
     expect(html(tools)).toContain('1 次搜索、1 次目录查询、2 次读取')
+  })
+
+  it('counts viewed pictures in the exploration summary and lazily previews them only after expansion', async () => {
+    const picture = (id: string, path: string): ToolCallRecord => ({ id, tool: 'read', runId: 'run', target: path, status: 'ok', createdAt: 1, imageRef: { path, mediaType: 'image/png' } })
+    const tools = [picture('shot-a', 'assets/a.png'), picture('shot-b', 'assets/b.png'), { id: 'read-text', tool: 'read', runId: 'run', target: 'README.md', status: 'ok', createdAt: 1 } as ToolCallRecord]
+    expect(work(tools).map(item => item.kind)).toEqual(['exploration'])
+    const markup = html(tools)
+    expect(markup).toContain('1 次读取、已查看 2 张图片')
+    expect(markup).not.toContain('3 次读取')
+    const readImageFor = vi.fn(async (_sessionId: string, path: string) => ({ path, mediaType: 'image/png', dataBase64: 'aW1hZ2U=', byteLength: 5 }))
+    const context = { controller: { readImageFor }, sessionId: 'session', active: true } as unknown as React.ContextType<typeof MiraConversationContext>
+    const container = document.createElement('div'); document.body.append(container); root = createRoot(container)
+    await act(async () => root!.render(<MiraConversationContext.Provider value={context}><MiraConversationDetails memory={new MiraConversationDetailMemory()} scope="session" directory="/workspace"><AssistantMessageParts message={message(tools.map(part))} toolsById={new Map(tools.map(tool => [tool.id, tool]))} /></MiraConversationDetails></MiraConversationContext.Provider>))
+    expect(readImageFor).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('已查看 2 张图片')
+    await act(async () => container.querySelector<HTMLElement>('[aria-label="展开查阅过程"]')!.click())
+    expect(container.textContent).toContain('查看图片')
+    expect(container.querySelectorAll('.mira-tool-image')).toHaveLength(0)
+    const toggles = container.querySelectorAll<HTMLElement>('[aria-label="查看查看图片调用记录"]')
+    expect(toggles).toHaveLength(2)
+    await act(async () => toggles[0]!.click())
+    expect(readImageFor).toHaveBeenCalledExactlyOnceWith('session', 'assets/a.png')
+    expect(container.querySelector<HTMLImageElement>('.mira-tool-image img')?.src).toContain('aW1hZ2U=')
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="预览生成的图片"]')!.click())
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+  })
+
+  it('degrades an external picture record to a note instead of requesting workspace bytes', async () => {
+    const tool: ToolCallRecord = { id: 'external', tool: 'read', runId: 'run', target: '/outside/photo.png', status: 'ok', createdAt: 1, imageRef: { path: '/outside/photo.png', mediaType: 'image/png' } }
+    const readImageFor = vi.fn()
+    const context = { controller: { readImageFor }, sessionId: 'session', active: true } as unknown as React.ContextType<typeof MiraConversationContext>
+    const container = document.createElement('div'); document.body.append(container); root = createRoot(container)
+    await act(async () => root!.render(<MiraConversationContext.Provider value={context}><MiraConversationDetails memory={new MiraConversationDetailMemory()} scope="session" directory="/workspace"><AssistantMessageParts message={message([part(tool)])} toolsById={new Map([[tool.id, tool]])} /></MiraConversationDetails></MiraConversationContext.Provider>))
+    await act(async () => container.querySelector<HTMLElement>('[aria-label="查看查看图片调用记录"]')!.click())
+    expect(readImageFor).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('外部图片，已通过工具查看')
   })
 
   it.each(['text', 'reasoning'] as const)('ends a live command or exploration stage at following %s despite a late running child', type => {

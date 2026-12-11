@@ -279,6 +279,20 @@ describe('history edit real DOM admission and draft recovery', () => {
     await view.click(view.submit())
     expect(view.props.onConfirm).toHaveBeenLastCalledWith('保留正文', [expect.objectContaining({ path: 'mira-attachment:paste' })])
   })
+  it('keeps history-editor file drops inside the editor instead of bubbling to an outer conversation zone', async () => {
+    const { controller, host } = historyController()
+    host.importAttachments.mockResolvedValue([{ path: 'mira-attachment:drop', name: 'dropped.txt' }])
+    host.getAttachment.mockResolvedValue({ path: 'mira-attachment:drop', name: 'dropped.txt', content: 'Dropped contents' })
+    const view = await mount('保留正文', [], controller)
+    const outerDrop = vi.fn()
+    view.container.parentElement!.addEventListener('drop', outerDrop)
+    const event = new Event('drop', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'dataTransfer', { value: { types: ['Files'], files: [new File(['Dropped contents'], 'dropped.txt', { type: 'text/plain' })], getData: () => '', dropEffect: '' } })
+    await act(async () => { view.input().dispatchEvent(event); await new Promise(resolve => setTimeout(resolve, 40)) })
+    expect(event.defaultPrevented).toBe(true)
+    expect(outerDrop).not.toHaveBeenCalled()
+    expect(host.importAttachments).toHaveBeenCalledExactlyOnceWith('task', [{ name: 'dropped.txt', mediaType: 'text/plain', data: btoa('Dropped contents') }])
+  })
   it('opens the shared @ candidates, inserts an atomic agent, and uses Escape to close candidates before cancelling', async () => {
     const host = { listFiles: vi.fn(async () => ({ entries: [] })), searchFiles: vi.fn(async () => ({ entries: [] })), listPluginCatalog: vi.fn(async () => []), listUserAgents: vi.fn(async () => []) } as unknown as PilotHost
     const controller = new PilotController(host)

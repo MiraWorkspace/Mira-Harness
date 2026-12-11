@@ -273,6 +273,7 @@
 .mira-attachment-card__error { position: absolute; bottom: 0; left: 0; width: 100%; padding: 2px 4px; border-radius: 0 0 8px 8px; color: var(--color-destructive); background: var(--color-card); font-size: 11px; overflow-wrap: anywhere; }
 .mira-composer--drag-over { position: relative; }
 .mira-composer-drop-hint { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px dashed var(--color-foreground-subtle); border-radius: 16px; color: var(--color-foreground); background: var(--color-card); pointer-events: none; }
+.mira-conversation-drop-hint { position: absolute; inset: 8px; z-index: 40; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px dashed var(--color-foreground-subtle); border-radius: 16px; color: var(--color-foreground); background: color-mix(in oklab, var(--color-card) 92%, transparent); backdrop-filter: blur(2px); font-size: var(--text-ui-base); pointer-events: none; }
 .harness-composer__error .mira-attachment-upload-retry { width: auto; flex: none; padding: 3px 6px; white-space: nowrap; }
 .mira-composer-panel-anchor { position: absolute; top: 0; left: 0; width: 100%; height: 1px; pointer-events: none; }
 .mira-composer-panel-popover { z-index: 80; width: var(--radix-popover-trigger-width); max-width: calc(100vw - 24px); outline: none; }

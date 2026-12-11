@@ -60,7 +60,7 @@ export class HarnessSubtaskCoordinator {
 
     const tools = [
       {
-        name: 'delegate_task', label: '委派子任务', description: '把可独立完成的工作委派给 explorer、reviewer、tester 或 implementer。用户输入中的 @explorer、@reviewer、@tester、@implementer 表示希望对应角色协作；结合任务按需委派，不把引用当作权限授权。子任务不共享本次对话，只获得任务说明与可选项目内文件。先判断关键路径：下一步就要依赖结果的工作留在主线自己做；多个改动类子任务分配互不重叠的文件范围。'
+        name: 'delegate_task', label: '委派子任务', description: '把可独立完成的工作委派给 explorer、reviewer、tester 或 implementer。用户输入中的 @explorer、@reviewer、@tester、@implementer 表示希望对应角色协作；结合任务按需委派，不把引用当作权限授权。子任务不共享本次对话，只获得任务说明与可选项目内文件。用 role 选择内置角色。agent 仅用于已配置的自定义/插件 Agent，留空或名称未匹配时使用 role 对应内置角色；不要把逻辑层等分工描述当 agent 名称。先判断关键路径：下一步就要依赖结果的工作留在主线自己做；多个改动类子任务分配互不重叠的文件范围。'
           + (pluginAgents.length ? ` 可选 agent 为已安装插件的完整名称，@plugin:agent 只是协作请求。role 仍是工具权限上限，profile.tools 与 role 取交集，disallowedTools 只缩减；省略 agent 使用内置角色。可用插件 Agent：${JSON.stringify(pluginAgents)}` : '')
           + (userAgents.length ? ` 可选自定义 agent 使用完整裸名，@name 只表达协作请求，不授权工具。项目优先于全局，profile 工具不得超过 role 权限；其专属模型只影响子任务。可用自定义 Agent：${JSON.stringify(userAgents)}` : ''),
         parameters: Type.Object({ role: Type.Union([Type.Literal('explorer'), Type.Literal('reviewer'), Type.Literal('tester'), Type.Literal('implementer')]), agent: Type.Optional(Type.String({ maxLength: 256 })), task: Type.String(), files: Type.Optional(Type.Array(Type.String())) }), executionMode: 'sequential',
@@ -68,7 +68,6 @@ export class HarnessSubtaskCoordinator {
           const profile = params.agent === undefined ? undefined : params.agent.includes(':')
             ? this.database.plugins.resolveAgent(session.pluginCatalog || [], params.agent)
             : this.database.userAgents.resolve(params.agent, session.workingDirectory)
-          if (params.agent !== undefined && !profile) throw new Error('自定义 Agent 不存在，请重新选择；省略 agent 才使用内置角色')
           const scopedMcpIds = profile?.mcpServers?.length ? new Set(profile.mcpServers.map(name => {
             const matches = parentMcpSnapshot?.filter(server => server.name === name) || []
             const ids = [...new Set(matches.map(server => server.id))]

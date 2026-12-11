@@ -56,6 +56,7 @@ export interface HarnessComposerHandle {
   addConversationSelection(reference: MiraConversationSelection): boolean
   prepareSession(isCurrent?: () => boolean): Promise<string | undefined>
   addFileReference(sessionId: string, path: string): void
+  acceptDroppedFiles(files: File[]): Promise<boolean>
   withdrawPendingGuide(itemId: string): Promise<void>
   startDraft(groupId?: string, projectId?: string | null, isCurrent?: () => boolean, pluginId?: string, pluginPrompt?: string): Promise<boolean>
   openDraft(id?: string, isCurrent?: () => boolean): Promise<boolean>
@@ -176,6 +177,7 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
   const dragDepth = useRef(0)
   const attachmentOperation = useRef<Promise<boolean> | undefined>(undefined)
   const attachmentMounted = useRef(true)
+  const attachmentTyping = useRef(false)
   const [sendShortcut, setSendShortcut] = useState<SendShortcut>('enter')
   const [showContextUsage, setShowContextUsage] = useState(true)
   const [followupMode, setFollowupMode] = useState<'queue' | 'guide'>('queue')
@@ -515,6 +517,10 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
         setComposerError('')
       } catch (error) { setComposerError(error instanceof Error ? error.message : String(error)); return }
       editorRef.current?.focus()
+    },
+    acceptDroppedFiles(files) {
+      if (!activeRef.current || contextBlocked || !controller.supportsAttachments) return Promise.resolve(false)
+      return selectFiles(latestDraftSnapshot.current.drafts[draftKey] ?? '', files)
     },
     async prepareSession(isCurrent) {
       if (configurationUnavailable || !active && !isCurrent || isCurrent && !isCurrent() || busyRef.current || controller.getSnapshot().sessionLoading) return undefined
@@ -946,6 +952,7 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
       setComposerError('请先选择项目，再使用文件选择器；个人工作区内的文件可以从文件树加入对话。')
       return false
     }
+    attachmentTyping.current = !onSelected && Boolean(editorRef.current?.getElement()?.contains(document.activeElement))
     busyRef.current = true; setBusy(true); setComposerError(''); setFailedUpload(undefined); failedUploadRef.current = undefined
     let ownerId = sessionId
     const ownsWorkspace = () => Boolean(sessionId) || latestDraftSnapshot.current.config.projectId === draftProjectId && (!selectedProject || controller.getSnapshot().projects.find(project => project.id === selectedProject.id)?.directory === selectedProject.directory)
@@ -990,7 +997,17 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
     }).finally(() => {
       if (attachmentOperation.current === operation) attachmentOperation.current = undefined
       busyRef.current = false
-      if (attachmentMounted.current) { setBusy(false); setDragOver(false) }
+      if (attachmentMounted.current) {
+        setBusy(false); setDragOver(false)
+        if (attachmentTyping.current && activeRef.current && !controller.getSnapshot().sessionLoading) {
+          const owner = controller.getSnapshot().session?.id || 'draft', position = caret.end
+          window.requestAnimationFrame(() => {
+            if (!attachmentMounted.current || !activeRef.current || busyRef.current || controller.getSnapshot().sessionLoading || (controller.getSnapshot().session?.id || 'draft') !== owner) return
+            editorRef.current?.focus({ preventScroll: true }); editorRef.current?.setSelectionRange(position, position)
+          })
+        }
+      }
+      attachmentTyping.current = false
       dragDepth.current = 0
     })
     // Navigation must wait for session creation/configuration as well as the file read.
@@ -1206,7 +1223,7 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
     }
     const opensMenu = item.action.type === 'command' && ['skills', 'mcp', 'model', 'thinking', 'perm'].includes(item.action.value)
     const parent = opensMenu ? { owner: draftKey, document: promptDocument, range: contextOpen ? menuSelection.current : caret, contextOpen, selectedId: item.id } : undefined
-    if (!applyPromptParts(contextOpen ? { start: range.start, end: range.start } : range, [], draftKey, !opensMenu)) return
+    if (!applyPromptParts(contextOpen ? { start: range.start, end: range.start } : range, [], draftKey, !opensMenu && item.action.value !== 'files')) return
     closeSuggestions()
     if (parent) suggestionParent.current = { ...parent, revision: textRevision.current }
     if (item.action.type === 'mcp') toggleTool('mcp', item.action.value)
@@ -1602,7 +1619,7 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
         {selectedProject && <button type="button" className="harness-composer__project-detach" aria-label="脱离当前项目" title="脱离当前项目" disabled={configBlocked} onClick={() => void changeProject(undefined)}><X size={16} /></button>}</div>
         <MiraBranchPicker key={selectedProject?.id} controller={controller} project={selectedProject} active={active} blocked={busy || Boolean(state.sessionLoading) || Boolean(selectedProject && state.sessions.some(session => session.projectId === selectedProject.id && state.runningSessionIds.includes(session.id))) || Boolean(state.queue?.items.length)} placement="composer" onReturnFocus={() => editorRef.current?.focus()} />
       </div>}
-      <form className={`harness-composer${dragOver ? ' mira-composer--drag-over' : ''}`} onDragEnter={event => { if (!event.dataTransfer.types.includes('Files')) return; event.preventDefault(); if (!contextBlocked && controller.supportsAttachments) { dragDepth.current++; setDragOver(true) } }} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = contextBlocked || !controller.supportsAttachments ? 'none' : 'copy' } }} onDragLeave={event => { if (event.dataTransfer.types.includes('Files')) { dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragOver(false) } }} onDrop={event => { if (!event.dataTransfer.types.includes('Files')) return; event.preventDefault(); dragDepth.current = 0; setDragOver(false); if (!contextBlocked && controller.supportsAttachments) void selectFiles(draft, Array.from(event.dataTransfer.files)) }} onSubmit={event => { const reverse = pointerReverseRef.current; pointerReverseRef.current = false; void submit(event, reverse ? reverseOptions : undefined) }}>
+      <form className={`harness-composer${dragOver ? ' mira-composer--drag-over' : ''}`} onDragEnter={event => { if (!event.dataTransfer.types.includes('Files')) return; event.preventDefault(); event.stopPropagation(); if (!contextBlocked && controller.supportsAttachments) { dragDepth.current++; setDragOver(true) } }} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = contextBlocked || !controller.supportsAttachments ? 'none' : 'copy' } }} onDragLeave={event => { if (event.dataTransfer.types.includes('Files')) { dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragOver(false) } }} onDrop={event => { if (!event.dataTransfer.types.includes('Files')) return; event.preventDefault(); event.stopPropagation(); dragDepth.current = 0; setDragOver(false); if (!contextBlocked && controller.supportsAttachments) void selectFiles(draft, Array.from(event.dataTransfer.files)) }} onSubmit={event => { const reverse = pointerReverseRef.current; pointerReverseRef.current = false; void submit(event, reverse ? reverseOptions : undefined) }}>
     <Popover.Anchor asChild><div className="mira-composer-panel-anchor" /></Popover.Anchor>
         <div className="mira-composer-contexts">
         <MiraComposerAttachments references={references} inlinePaths={inlineFilePaths} ownerId={sessionId} controller={controller} disabled={inputBlocked} active={active} onRemove={removeReference} onBlocked={onAttachmentsBlocked} />
@@ -1640,7 +1657,7 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
             {showContextUsage && <MiraContextUsage key={draftKey} usage={usage} contextWindow={selectedModel?.contextWindow} disabled={Boolean(!active || state.sessionLoading)} />}
             {modelPickerStyle === 'combined' ? <Popover.Root open={active && modelOpen} onOpenChange={open => { setModelOpen(open && active); if (open) { closeSuggestions(); setModeOpen(false); setReasoningOpen(false) } }}>
               <ComposerControlHint title="选择模型" shortcut={miraShortcutLabel('M')}><Popover.Trigger type="button" className="harness-composer__menu-trigger harness-composer__model-trigger mira-combined-model__trigger" data-model-open={active && modelOpen ? "true" : undefined} aria-label="模型" disabled={nextConfigBlocked}><Package size={16} className="mira-composer-model-icon" /><ComposerRollingLabel value={modelOpen ? '选择模型' : `${selectedModel?.modelName || selectedModel?.modelId || '选择模型'}${selectedModel?.reasoning ? ` ${reasoningLabel}` : ''}`} />{!modelOpen && <ChevronDown size={12} />}</Popover.Trigger></ComposerControlHint>
-              <MiraCombinedModelMenu open={active && modelOpen} models={availableModels} selected={selectedModel} reasoningLevel={reasoningLevel} container={portalContainer} disabled={nextConfigBlocked} shortcut={miraShortcutLabel('T')} onSelect={model => { if (!nextConfigBlocked && !busyRef.current) controller.select({ ...controller.getSnapshot().selection, providerId: model.providerId, modelId: model.modelId } satisfies ModelSelection) }} onReasoning={value => { if (nextConfigBlocked || busyRef.current) return; const selection = applyComposerReasoning(controller.getSnapshot().selection, selectedModel, value); if (selection) controller.select(selection) }} onManage={() => { setModelOpen(false); void controller.navigate('/settings/model-config') }} onReturnFocus={() => { if (activeRef.current) editorRef.current?.focus() }} onEscapeKeyDown={escapeConfigurationMenu} />
+              <MiraCombinedModelMenu open={active && modelOpen} models={availableModels} selected={selectedModel} reasoningLevel={reasoningLevel} container={portalContainer} disabled={nextConfigBlocked} shortcut={miraShortcutLabel('T')} onSelect={model => { if (!nextConfigBlocked && !busyRef.current) controller.select({ ...controller.getSnapshot().selection, providerId: model.providerId, modelId: model.modelId } satisfies ModelSelection) }} onReasoning={value => { if (nextConfigBlocked || busyRef.current) return; const selection = applyComposerReasoning(controller.getSnapshot().selection, selectedModel, value); if (selection) controller.select(selection) }} onManage={() => { setModelOpen(false); void controller.navigate('/settings/model-config') }} onRequestClose={() => setModelOpen(false)} onReturnFocus={() => { if (activeRef.current) editorRef.current?.focus() }} onEscapeKeyDown={escapeConfigurationMenu} />
             </Popover.Root> : <>
             <DropdownMenu.Root modal={false} open={active && modelOpen} onOpenChange={open => { setModelOpen(open && active); if (open) { closeSuggestions(); setModeOpen(false); setReasoningOpen(false) } }}>
               <ComposerControlHint title={selectedModel ? `${selectedModel.providerName} / ${selectedModel.modelName || selectedModel.modelId}` : '选择模型'} shortcut={miraShortcutLabel('M')}><DropdownMenu.Trigger type="button" className="harness-composer__menu-trigger harness-composer__model-trigger" aria-label="模型" disabled={nextConfigBlocked}><Package size={16} className="mira-composer-model-icon" /><ComposerRollingLabel key={draftKey} value={selectedModel?.modelName || selectedModel?.modelId || '管理模型'} /><ChevronDown size={12} /></DropdownMenu.Trigger></ComposerControlHint>

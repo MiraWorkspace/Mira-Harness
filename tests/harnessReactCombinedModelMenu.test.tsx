@@ -148,7 +148,7 @@ describe('combined model panel', () => {
     const node = document.createElement('div'); document.body.append(node); renderer = createRoot(node)
     const model = { providerId: 'a', providerName: '供应商 A', modelId: 'one', reasoning: true }
     function View({ level }: { level: string }) {
-      return <Popover.Root open><Popover.Trigger>选择模型</Popover.Trigger><MiraCombinedModelMenu open models={[model]} selected={model} reasoningLevel={level} disabled={false} shortcut="⌘T" onSelect={vi.fn()} onReasoning={vi.fn()} onManage={vi.fn()} onReturnFocus={vi.fn()} onEscapeKeyDown={vi.fn()} /></Popover.Root>
+      return <Popover.Root open><Popover.Trigger>选择模型</Popover.Trigger><MiraCombinedModelMenu open models={[model]} selected={model} reasoningLevel={level} disabled={false} shortcut="⌘T" onSelect={vi.fn()} onReasoning={vi.fn()} onManage={vi.fn()} onRequestClose={vi.fn()} onReturnFocus={vi.fn()} onEscapeKeyDown={vi.fn()} /></Popover.Root>
     }
     await act(async () => renderer!.render(<View level="low" />))
     await act(async () => renderer!.render(<View level="high" />))
@@ -165,7 +165,7 @@ describe('combined model panel', () => {
     const onSelect = vi.fn(), onManage = vi.fn()
     function View() {
       const [selected, setSelected] = useState(models[0])
-      return <Popover.Root open><Popover.Trigger>选择模型</Popover.Trigger><MiraCombinedModelMenu open models={models} selected={selected} reasoningLevel="medium" disabled={false} shortcut="⌘T" onSelect={model => { onSelect(model); setSelected(model) }} onReasoning={vi.fn()} onManage={onManage} onReturnFocus={vi.fn()} onEscapeKeyDown={vi.fn()} /></Popover.Root>
+      return <Popover.Root open><Popover.Trigger>选择模型</Popover.Trigger><MiraCombinedModelMenu open models={models} selected={selected} reasoningLevel="medium" disabled={false} shortcut="⌘T" onSelect={model => { onSelect(model); setSelected(model) }} onReasoning={vi.fn()} onManage={onManage} onRequestClose={vi.fn()} onReturnFocus={vi.fn()} onEscapeKeyDown={vi.fn()} /></Popover.Root>
     }
     await act(async () => renderer!.render(<View />))
     const panel = document.querySelector<HTMLElement>('[aria-label="选择模型与思考强度"]')!
@@ -185,5 +185,26 @@ describe('combined model panel', () => {
     const manage = Array.from(popup.querySelectorAll('button')).find(item => item.textContent === '管理模型')!
     await act(async () => manage.click())
     expect(onManage).toHaveBeenCalledOnce()
+  })
+
+  it('closes the panel after choosing a model but stays open while browsing providers', async () => {
+    const node = document.createElement('div'); document.body.append(node); renderer = createRoot(node)
+    const models = [{ providerId: 'a', providerName: '供应商 A', modelId: 'one', reasoning: true }, { providerId: 'b', providerName: '供应商 B', modelId: 'two', reasoning: true }]
+    const onSelect = vi.fn(), onRequestClose = vi.fn()
+    function View() {
+      const [selected, setSelected] = useState(models[0])
+      return <Popover.Root open><Popover.Trigger>选择模型</Popover.Trigger><MiraCombinedModelMenu open models={models} selected={selected} reasoningLevel="medium" disabled={false} shortcut="⌘T" onSelect={model => { onSelect(model); setSelected(model) }} onReasoning={vi.fn()} onManage={vi.fn()} onRequestClose={onRequestClose} onReturnFocus={vi.fn()} onEscapeKeyDown={vi.fn()} /></Popover.Root>
+    }
+    await act(async () => renderer!.render(<View />))
+    const panel = document.querySelector<HTMLElement>('[aria-label="选择模型与思考强度"]')!
+    await act(async () => panel.querySelector<HTMLButtonElement>('[aria-label="选择模型供应商"]')!.click())
+    const popup = document.querySelector<HTMLElement>('[aria-label="模型供应商"][data-state]')!
+    const provider = Array.from(popup.querySelectorAll<HTMLButtonElement>('[role="option"]')).find(item => item.textContent?.includes('供应商 B'))!
+    await act(async () => provider.click())
+    expect(onSelect).toHaveBeenCalledWith(models[1])
+    expect(onRequestClose).not.toHaveBeenCalled()
+    expect(panel.isConnected).toBe(true)
+    await act(async () => panel.querySelector<HTMLButtonElement>('.mira-combined-model__option')!.click())
+    expect(onRequestClose).toHaveBeenCalledOnce()
   })
 })

@@ -1,4 +1,4 @@
-import { ArrowUpRight, Bot, Check, ChevronRight, CircleAlert, FilePlus2, FileText, FolderOpen, Globe2, ImagePlus, LoaderCircle, Monitor, Pencil, Search, Square, TerminalSquare, Wrench } from 'lucide-react'
+import { ArrowUpRight, Bot, Check, ChevronRight, CircleAlert, FilePlus2, FileText, FolderOpen, Globe2, Image as ImageIcon, ImagePlus, LoaderCircle, Monitor, Pencil, Search, Square, TerminalSquare, Wrench } from 'lucide-react'
 import * as Collapsible from '@radix-ui/react-collapsible'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { HarnessRunActivity, HarnessRunSummary, HarnessSubtask, ToolCallRecord } from '../../../../../src/config/harness'
@@ -14,6 +14,8 @@ import { isMiraExplorationTool } from '../../lib/tool-exploration'
 import { MiraToolFileChip } from './MiraToolFileChip'
 import { miraCommandExecutionStatus, miraRecordedCommand } from '../../lib/mira-command-presentation'
 import { MiraAttachmentPreview } from '../composer/MiraAttachmentPreview'
+import { MiraToolImagePreview } from './MiraToolImagePreview'
+import { MiraAuroraCanvas } from './MiraAuroraCanvas'
 
 const ROLE_LABELS: Record<HarnessSubtask['role'], string> = { explorer: '探索', reviewer: '审查', tester: '测试', implementer: '实现' }
 const SUBTASK_STATUS: Partial<Record<HarnessSubtask['status'], string>> = {
@@ -163,8 +165,8 @@ export function ToolRecord({ tool, onOpenFile, onOpenCommand, hideIcon = false }
   const skipped = tool.tool === 'hook' && tool.status === 'cancelled' && Boolean(tool.skipReason)
   const label = skipped ? '已跳过' : status === 'running' ? '执行中' : status === 'ok' ? '已完成' : status === 'failed' ? '失败' : status === 'cancelled' ? '已取消' : '等待确认'
   const presentation = TOOL_PRESENTATION[tool.tool as keyof typeof TOOL_PRESENTATION]
-  const toolLabel = tool.computerUse?.action ?? presentation?.label ?? tool.label ?? tool.tool
-  const Icon = tool.computerUse ? Monitor : presentation?.icon ?? Wrench
+  const toolLabel = tool.computerUse?.action ?? (tool.imageRef ? '查看图片' : undefined) ?? presentation?.label ?? tool.label ?? tool.tool
+  const Icon = tool.computerUse ? Monitor : tool.imageRef ? ImageIcon : presentation?.icon ?? Wrench
   const lightweight = tool.tool !== 'bash' && isMiraExplorationTool(tool)
   const kindLabel = tool.tool === 'bash' && status === 'running' ? tool.commandJob?.mode === 'background' ? '后台运行中' : '正在执行' : status === 'running' && lightweight ? ({ read: '读取中', list_files: '查询目录', web_search: '搜索中', web_fetch: '抓取中' }[tool.tool] ?? toolLabel) : toolLabel
   const displayTarget = tool.computerUse?.target ?? (tool.tool === 'bash' ? miraRecordedCommand(tool) : tool.target)
@@ -191,6 +193,7 @@ export function ToolRecord({ tool, onOpenFile, onOpenCommand, hideIcon = false }
     {tool.tool === 'generate_image' && status === 'running' && <GeneratedImageLoading />}
     {lightweight ? summary : <Collapsible.Trigger asChild>{summary}</Collapsible.Trigger>}
     {tool.tool === 'generate_image' && tool.image && <ImageToolPreview image={tool.image} />}
+    {tool.imageRef && status === 'ok' && expanded && <MiraToolImagePreview imageRef={tool.imageRef} />}
     {expanded && <Collapsible.Content className="mira-tool-content">{tool.tool === 'bash' ? <MiraToolCommand key={JSON.stringify([tool.runId, tool.id])} tool={tool} /> : <>
       {tool.computerUse?.steps?.length ? <section className="mira-tool-payload" aria-label="电脑操作步骤"><strong>操作步骤（计划顺序，执行结果见输出）</strong><ol className="list-decimal pl-5">{tool.computerUse.steps.map((step, index) => <li key={index}>{step}</li>)}</ol></section> : null}
       {fileDiff ? <><MiraToolDiff diff={fileDiff} path={filePath ?? tool.target} identity={JSON.stringify([tool.runId, tool.id])} />{(tool.input || tool.output) && <details className="mira-command-parameters mt-2"><summary>查看调用记录</summary>{payload}</details>}</> : <>{tool.target && <p className="mira-tool-target">{tool.target}</p>}{payload}</>}
@@ -211,5 +214,24 @@ export function ImageToolPreview({ image, onLoad, onError }: { image: NonNullabl
 }
 
 export function GeneratedImageLoading({ processing = false }: { processing?: boolean }) {
-  return <div className="mira-generated-image-loading" role="status"><span>{processing ? '图片已生成，正在处理…' : '正在生成图片…'}</span><div className="mira-generated-image-skeleton"><ImagePlus size={25} aria-hidden="true" /><span>{processing ? '处理中' : '生成中'}</span><div className="mira-generated-image-progress" aria-hidden="true"><div /></div></div></div>
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
+  const [auroraFailed, setAuroraFailed] = useState(false)
+  useEffect(() => {
+    const observer = new MutationObserver(() => setDark(document.documentElement.classList.contains('dark')))
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+    return () => observer.disconnect()
+  }, [])
+  const settings = useMemo(() => ({
+    colorStops: dark ? ['#4c6fff', '#8b5cf6', '#06b6d4'] : ['#6f9bff', '#a78bfa', '#67d4f0'],
+    lightMode: !dark,
+    brightness: dark ? 0.85 : 0.9,
+    opacity: dark ? 1 : 0.8,
+    processing,
+  }), [dark, processing])
+  return <div className="mira-generated-image-loading" role="status" data-processing={processing || undefined}>
+    <div className="mira-generated-image-skeleton">
+      {auroraFailed ? <><div className="mira-generated-image-clouds" /><div className="mira-generated-image-sheen" /></> : <MiraAuroraCanvas settings={settings} onUnavailable={() => setAuroraFailed(true)} />}
+      <span className="mira-generated-image-caption"><ImagePlus size={14} aria-hidden="true" />{processing ? '图片已生成，正在处理…' : '正在生成图片…'}</span>
+    </div>
+  </div>
 }

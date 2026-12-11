@@ -559,6 +559,8 @@ export interface HarnessMessageWithdrawal {
 
 export interface ToolCallRecord {
   image?: { content: string, mediaType: string, path?: string }
+  /** Reference-only marker for images returned by read-like tools; bytes stay on disk and load lazily. */
+  imageRef?: { path: string, mediaType?: string }
   /** Human-readable facts for the built-in computer control tool. */
   computerUse?: import('./miraComputerUse').MiraComputerUseStep
   id: string

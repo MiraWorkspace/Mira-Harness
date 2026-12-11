@@ -85,7 +85,7 @@ function projectFixtures() { return [{ id: 'project-a', name: 'A', directory: '/
 function mount(controller: PilotController) {
   let tree: React.ReactNode, mounted = true
   let boundAutomations: React.Ref<AutomationsNavigationHandle> | undefined, automationTarget: MiraAppNavigationTarget = { kind: 'automations' }, automationDraft = false
-  const composer = { prepareSession: vi.fn(async (_isCurrent?: () => boolean) => undefined), addFileReference: vi.fn() } as unknown as HarnessComposerHandle
+  const composer = { prepareSession: vi.fn(async (_isCurrent?: () => boolean) => undefined), addFileReference: vi.fn(), acceptDroppedFiles: vi.fn(async (_files: File[]) => true) } as unknown as HarnessComposerHandle
   const automations = { navigate: vi.fn<AutomationsNavigationHandle['navigate']>(async (target, isCurrent = () => true, restoreNewDraft = false) => { await Promise.resolve(); if (!isCurrent()) return false; automationTarget = target; automationDraft = restoreNewDraft; return true }) }
   const visit = (node: React.ReactNode, callback: (node: React.ReactElement<Record<string, unknown>>) => void) => { if (Array.isArray(node)) { node.forEach(child => visit(child, callback)); return }; if (!React.isValidElement<Record<string, unknown>>(node)) return; callback(node); visit(node.props.children as React.ReactNode, callback) }
   const props = (match: (props: Record<string, unknown>, element: React.ReactElement<Record<string, unknown>>) => boolean, node = tree) => { let found: Record<string, unknown> | undefined; visit(node, element => { if (!found && match(element.props, element)) found = element.props }); if (!found) throw new Error('Missing workbench element'); return found }
@@ -2169,5 +2169,114 @@ describe('Workbench run and child panels keep their captured owners', () => {
     expect(api.controller.getSnapshot().session).toBeUndefined()
     expect(view.composer.prepareSession).not.toHaveBeenCalled()
     expect(api.host.prepareSession).not.toHaveBeenCalled(); expect(api.host.createSession).not.toHaveBeenCalled()
+  })
+
+  it('routes conversation-area file drops to the composer, previews a hint and guards stray window drops', async () => {
+    type GuardListener = (event: { dataTransfer?: { types: string[]; relatedTarget?: unknown }; target?: unknown; defaultPrevented?: boolean; preventDefault: () => void }) => void
+    const documentListeners = new Map<string, Map<GuardListener, boolean>>()
+    vi.stubGlobal('document', {
+      getElementById: () => null,
+      documentElement: { nodeType: 1 },
+      addEventListener: vi.fn((type: string, listener: GuardListener, capture?: boolean | AddEventListenerOptions) => { (documentListeners.get(type) ?? documentListeners.set(type, new Map()).get(type)!).set(listener, Boolean(capture)) }),
+      removeEventListener: vi.fn((type: string, listener: GuardListener) => { documentListeners.get(type)?.delete(listener) }),
+    })
+    const { controller } = fixture(), view = mount(controller); await view.drain()
+    const layout = () => view.pageProps(props => String(props.className).includes('mira-conversation-layout'))
+    const files = [new File(['text'], 'notes.txt', { type: 'text/plain' })]
+    const zone = { contains: (target: unknown) => Boolean(target) && target === zone }
+    const drag = (types: string[] = ['Files'], relatedTarget: unknown = null) => ({ dataTransfer: { types, files, dropEffect: '' }, defaultPrevented: false, relatedTarget, currentTarget: zone, preventDefault: vi.fn() })
+    const enter = drag()
+    ;(layout().onDragEnter as (event: unknown) => void)(enter); view.render()
+    expect(enter.preventDefault).toHaveBeenCalledOnce()
+    expect(view.pageProps(props => props.className === 'mira-conversation-drop-hint').role).toBe('status')
+    const over = drag()
+    ;(layout().onDragOver as (event: unknown) => void)(over)
+    expect(over.dataTransfer.dropEffect).toBe('copy')
+    const inside = drag(['Files'], zone)
+    ;(layout().onDragLeave as (event: unknown) => void)(inside); view.render()
+    expect(view.pageProps(props => props.className === 'mira-conversation-drop-hint')).toBeDefined()
+    const drop = drag()
+    ;(layout().onDrop as (event: unknown) => void)(drop); view.render()
+    expect(drop.preventDefault).toHaveBeenCalledOnce()
+    expect(view.composer.acceptDroppedFiles).toHaveBeenCalledExactlyOnceWith(files)
+    expect(() => view.pageProps(props => props.className === 'mira-conversation-drop-hint')).toThrow('Missing workbench element')
+    const taskDrag = drag(['application/x-mira-task'])
+    ;(layout().onDrop as (event: unknown) => void)(taskDrag)
+    expect(taskDrag.preventDefault).not.toHaveBeenCalled()
+    expect(view.composer.acceptDroppedFiles).toHaveBeenCalledTimes(1)
+    const dispatchDocument = (type: string, event: { dataTransfer?: { types: string[]; relatedTarget?: unknown }; target?: unknown; defaultPrevented?: boolean; preventDefault: ReturnType<typeof vi.fn> }, capture: boolean) => {
+      Object.defineProperty(event, 'defaultPrevented', { configurable: true, writable: true, value: false })
+      event.preventDefault.mockImplementation(() => { event.defaultPrevented = true })
+      documentListeners.get(type)?.forEach((registered, listener) => { if (registered === capture) listener(event) })
+    }
+    const stray = { dataTransfer: { types: ['Files'] }, preventDefault: vi.fn() }
+    dispatchDocument('dragover', stray, false)
+    expect(stray.preventDefault).toHaveBeenCalledOnce()
+    const strayDrop = { dataTransfer: { types: ['Files'] }, preventDefault: vi.fn() }
+    dispatchDocument('drop', strayDrop, true)
+    dispatchDocument('drop', strayDrop, false)
+    expect(strayDrop.preventDefault).toHaveBeenCalledOnce()
+    expect(strayDrop.defaultPrevented).toBe(true)
+    const plain = { dataTransfer: { types: ['text/plain'] }, preventDefault: vi.fn() }
+    dispatchDocument('drop', plain, true)
+    expect(plain.preventDefault).not.toHaveBeenCalled()
+    const enterAgain = drag()
+    ;(layout().onDragEnter as (event: unknown) => void)(enterAgain); view.render()
+    const innerDrop = { dataTransfer: { types: ['Files'], files }, defaultPrevented: true, preventDefault: vi.fn() }
+    dispatchDocument('drop', innerDrop, true); view.render()
+    expect(innerDrop.preventDefault).not.toHaveBeenCalled()
+    expect(view.composer.acceptDroppedFiles).toHaveBeenCalledTimes(1)
+    expect(() => view.pageProps(props => props.className === 'mira-conversation-drop-hint')).toThrow('Missing workbench element')
+    const enterOnceMore = drag()
+    ;(layout().onDragEnter as (event: unknown) => void)(enterOnceMore); view.render()
+    dispatchDocument('dragleave', { dataTransfer: { types: ['Files'], relatedTarget: null }, target: zone, preventDefault: vi.fn() }, false); view.render()
+    expect(view.pageProps(props => props.className === 'mira-conversation-drop-hint')).toBeDefined()
+    dispatchDocument('dragleave', { dataTransfer: { types: ['Files'], relatedTarget: null }, target: document.documentElement, preventDefault: vi.fn() }, false); view.render()
+    expect(() => view.pageProps(props => props.className === 'mira-conversation-drop-hint')).toThrow('Missing workbench element')
+    view.unmount()
+    expect(documentListeners.get('drop')!.size).toBe(0)
+  })
+
+  it('routes side task pane drops to that pane composer instead of the primary conversation', async () => {
+    const documentStub = { getElementById: () => null, addEventListener: vi.fn(), removeEventListener: vi.fn() }
+    vi.stubGlobal('document', documentStub)
+    const { controller: parentController } = fixture(), { controller: sideController } = fixture()
+    Object.assign(sideController.getSnapshot(), { initialized: true, session: task('b', 'project-b'), sessions: parentController.getSnapshot().sessions })
+    vi.spyOn(parentController, 'createTaskPaneController').mockReturnValue(sideController)
+    const props: React.ComponentProps<typeof MiraSideConversation> = { parentController, parentId: 'a', childSessionId: 'b', existingTask: true, active: true, keyboardActive: true, requests: [], onConsume: vi.fn(), onFocus: vi.fn(), onOpenFile: vi.fn() }
+    const composer = { acceptDroppedFiles: vi.fn(async (_files: File[]) => true) } as unknown as HarnessComposerHandle
+    const visit = (node: React.ReactNode, match: (node: React.ReactElement<Record<string, unknown>>) => boolean): React.ReactElement<Record<string, unknown>> | undefined => {
+      if (Array.isArray(node)) { for (const child of node) { const found = visit(child, match); if (found) return found }; return }
+      if (!React.isValidElement<Record<string, unknown>>(node)) return
+      return match(node) ? node : visit(node.props.children as React.ReactNode, match)
+    }
+    const render = () => {
+      hooks.cursor = 0
+      const tree = MiraSideConversation(props)
+      const composerElement = visit(tree, node => node.type === HarnessComposer)
+      if (composerElement) (composerElement.props.ref as React.RefObject<unknown>).current = composer
+      return tree
+    }
+    let tree = render()
+    const root = () => visit(tree, node => node.props['data-side-session-id'] === 'b')!.props
+    const files = [new File(['text'], 'side.txt', { type: 'text/plain' })]
+    const zone = { contains: (target: unknown) => Boolean(target) && target === zone }
+    const drag = (relatedTarget: unknown = null) => ({ dataTransfer: { types: ['Files'], files, dropEffect: '' }, defaultPrevented: false, relatedTarget, currentTarget: zone, preventDefault: vi.fn() })
+    ;(root().onDragEnter as (event: unknown) => void)(drag()); tree = render()
+    expect(visit(tree, node => node.props.className === 'mira-conversation-drop-hint')).toBeDefined()
+    const outside = drag()
+    ;(root().onDragLeave as (event: unknown) => void)(outside); tree = render()
+    expect(visit(tree, node => node.props.className === 'mira-conversation-drop-hint')).toBeUndefined()
+    ;(root().onDragEnter as (event: unknown) => void)(drag()); tree = render()
+    const drop = drag()
+    ;(root().onDrop as (event: unknown) => void)(drop); tree = render()
+    expect(drop.preventDefault).toHaveBeenCalledOnce()
+    expect(composer.acceptDroppedFiles).toHaveBeenCalledExactlyOnceWith(files)
+    expect(visit(tree, node => node.props.className === 'mira-conversation-drop-hint')).toBeUndefined()
+    props.active = false; tree = render()
+    const inactive = drag()
+    ;(root().onDrop as (event: unknown) => void)(inactive)
+    expect(inactive.preventDefault).not.toHaveBeenCalled()
+    expect(composer.acceptDroppedFiles).toHaveBeenCalledTimes(1)
   })
 })

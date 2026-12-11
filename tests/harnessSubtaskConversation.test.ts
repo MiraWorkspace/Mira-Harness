@@ -123,6 +123,15 @@ describe('real child Agent public conversation', () => {
     } finally { release(); await fixture.children.close() }
   })
 
+  it('uses the built-in role when no custom profile matches the optional agent name', async () => {
+    const contexts: any[] = []
+    const fixture = setup((_model: any, context: any) => { contexts.push(context); return response([text('Built-in explorer review')]) })
+    await fixture.tools.find(tool => tool.name === 'delegate_task')!.execute('optional-alias', { role: 'reviewer', agent: 'logic-layer', task: 'Review logic layer' })
+    await fixture.children.wait()
+    expect(contexts[0].systemPrompt).toContain('reviewer')
+    expect(fixture.children.list()[0]).toMatchObject({ status: 'completed', role: 'reviewer', report: 'Built-in explorer review' })
+  })
+
   it('rejects an unavailable built-in override instead of starting with the parent model', async () => {
     const stream = vi.fn(() => response([text('Must not start')])), resolveModel = vi.fn(() => { throw new Error('专属模型已停用') })
     const fixture = setup(stream, undefined, undefined, { resolveModel })
@@ -183,10 +192,10 @@ describe('real child Agent public conversation', () => {
     expect(contexts[0].tools).toEqual([])
   })
 
-  it.each(['disabled', 'missing'] as const)('rejects %s custom profiles before creating a child instead of falling back', async state => {
+  it('rejects a disabled custom profile before creating a child instead of falling back', async () => {
     const stream = vi.fn(() => response([text('must not start')]))
-    const fixture = setup(stream, undefined, undefined, state === 'disabled' ? { global: customProfile(), project: customProfile('enabled: false\n') } : undefined)
-    await expect(fixture.tools.find(tool => tool.name === 'delegate_task')!.execute('custom-missing', { role: 'reviewer', agent: 'code-review', task: 'Do not fall back' })).rejects.toThrow(state === 'disabled' ? /停用/ : /不存在|不可用|未找到/)
+    const fixture = setup(stream, undefined, undefined, { global: customProfile(), project: customProfile('enabled: false\n') })
+    await expect(fixture.tools.find(tool => tool.name === 'delegate_task')!.execute('custom-disabled', { role: 'reviewer', agent: 'code-review', task: 'Do not fall back' })).rejects.toThrow(/停用|不存在|不可用|未找到/)
     expect(fixture.children.list()).toEqual([])
     expect(stream).not.toHaveBeenCalled()
   })

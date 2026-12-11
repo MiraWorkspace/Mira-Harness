@@ -1301,7 +1301,10 @@ export class HarnessRuntime {
       const details = result && typeof result === 'object' && 'details' in result ? (result as any).details : undefined
       const directImage = result && typeof result === 'object' && 'image' in result ? (result as any).image : undefined
       const image = directImage?.content && directImage?.mediaType ? directImage : details?.content && details?.mediaType ? { content: details.content, mediaType: details.mediaType, ...(details.path ? { path: details.path } : {}) } : undefined
-      updatePublic(id, { status: terminalStatus, ...(output ? { output } : {}), ...(image ? { image } : {}), ...(stopped || isError ? { error: stopped ? '运行已停止' : output?.text || '工具执行失败' } : {}), completedAt: Date.now() })
+      const blocks = result && typeof result === 'object' && 'content' in result && Array.isArray((result as any).content) ? (result as any).content as Array<{ type?: string, mimeType?: string }> : []
+      const readImage = !image && !isError && !stopped && name === 'read' ? blocks.find(block => block?.type === 'image' && typeof block.mimeType === 'string' && isHarnessImageMediaType(block.mimeType)) : undefined
+      const imageRef = readImage && typeof (args as any)?.path === 'string' ? { path: publicHarnessText(String((args as any).path), secrets).text, mediaType: readImage.mimeType } : undefined
+      updatePublic(id, { status: terminalStatus, ...(output ? { output } : {}), ...(image ? { image } : {}), ...(imageRef ? { imageRef } : {}), ...(stopped || isError ? { error: stopped ? '运行已停止' : output?.text || '工具执行失败' } : {}), completedAt: Date.now() })
       return terminalStatus
     }
     const cancelPending = (reason: string) => {
@@ -2521,7 +2524,7 @@ export class HarnessRuntime {
               assertAvailable: () => { requireChildProvider() } }
           },
           publishActivities,
-          toolsForTask: (role, taskId, scope, secrets) => this.tools(sender, sessionId, { role, subtaskId: taskId, runId, toolScope: scope.responseIndex, toolCallIndex: scope.callIndex, onTool: scope.onTool, secrets, mcpTools: selectedMcpTools, supportsImages: supportsHarnessImages(modelConfig) }),
+          toolsForTask: (role, taskId, scope, secrets) => this.tools(sender, sessionId, { role, subtaskId: taskId, runId, toolScope: scope.responseIndex, toolCallIndex: scope.callIndex, onTool: scope.onTool, secrets, hooks, mcpTools: selectedMcpTools, supportsImages: supportsHarnessImages(modelConfig) }),
           preflightToolCall: async (name, args) => this.preflightSubtaskToolCall(name, args),
           resolveParentToolCallId: (providerCallId, args) => registeredTools!.prepareTool(providerCallId, 'delegate_task', args),
           getParentAgent: () => agent,

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { ArrowDown, ArrowLeft, LoaderCircle, MessageSquare, X } from 'lucide-react'
+import { ArrowDown, ArrowLeft, LoaderCircle, MessageSquare, Paperclip, X } from 'lucide-react'
 import type { PilotController } from '../../state/pilot-state'
 import { getPilotTaskState, getPilotTaskTone } from '../../state/pilot-state'
 import { conversationScrollKey } from '../../lib/conversation-scroll'
 import type { ConversationScrollActions } from '../../hooks/useConversationScroll'
 import { useMiraCommandShortcut } from '../../hooks/useMiraCommandShortcut'
+import { useMiraFileDropZone } from '../../hooks/useMiraFileDropZone'
 import type { ConversationTimelineActions } from '../../lib/conversation-timeline'
 import type { MiraConversationSelection } from '../../lib/mira-conversation-selection'
 import { projectTimelineMessages, projectTimelineRenderMessages } from '../conversation/conversation-model'
@@ -96,6 +97,7 @@ export function MiraSideConversation({ parentController, parentId, childSessionI
   const [selectedChangeId, setSelectedChangeId] = useState<string>()
   const [planDetailId, setPlanDetailId] = useState<string>()
   const inspecting = Boolean(detail || previewPath || changesOpen || planDetailId || gitReviewOpen)
+  const fileDropZone = useMiraFileDropZone(composerRef, active && !inspecting && !taskUnavailable && Boolean(state.session) && !state.sessionLoading)
   useLayoutEffect(() => {
     const request = backgroundFocus.current
     if (!request || (request.destination === 'detail') !== inspecting) return
@@ -263,7 +265,8 @@ export function MiraSideConversation({ parentController, parentId, childSessionI
     if (planReturnTarget.current) backgroundFocus.current = { destination: 'detail', source: planReturnTarget.current }
     setDetail(undefined); setPreviewPath(undefined); setChangesOpen(false); setGitReviewOpen(false); setPlanDetailId(id)
   }
-  return <div ref={paneRef} tabIndex={-1} className="mira-side-conversation @container/conversation" data-side-session-id={childSessionId} data-task-pane={existingTask || undefined} role="region" aria-label={existingTask ? '侧面任务' : '侧边栏对话'} onPointerDownCapture={onFocus} onFocusCapture={onFocus}>
+  return <div ref={paneRef} tabIndex={-1} className="mira-side-conversation @container/conversation" data-side-session-id={childSessionId} data-task-pane={existingTask || undefined} role="region" aria-label={existingTask ? '侧面任务' : '侧边栏对话'} onPointerDownCapture={onFocus} onFocusCapture={onFocus} {...fileDropZone.dropZoneProps}>
+    {fileDropZone.dragActive && <div className="mira-conversation-drop-hint" role="status"><Paperclip size={20} /><span>释放以添加文件或文件夹</span></div>}
     {existingTask && !inspecting ? <>
       <span className="sr-only" data-task-title={taskTitle}>{taskTitle || '正在加载任务…'}</span>
       <div className="mira-side-conversation__actions">

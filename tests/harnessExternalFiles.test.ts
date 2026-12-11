@@ -35,16 +35,18 @@ function fixture(role?: 'explorer') {
   return { root, directory, database, session, message, sender, prepare, approve }
 }
 describe('Harness external file access', () => {
-  it('requires default-mode approval, grants exactly the requested read, and does not remember it for the next call', async () => {
+  it('allows external reads without prompts, including explorer subtasks', async () => {
     const f = fixture(), path = join(f.root, 'outside.txt'); writeFileSync(path, 'external content')
     const first = f.prepare('read', { path })
-    expect((await f.approve(true)).detail).toContain(path)
     expect(await first.pending).toBeUndefined()
     expect(JSON.stringify(await first.execute())).toContain('external content')
-    f.sender.send.mockClear()
-    const second = f.prepare('read', { path }); await f.approve(false)
-    expect(await second.pending).toMatchObject({ block: true })
-    await expect(second.execute()).rejects.toThrow('工具只能访问项目目录内的文件')
+    expect(f.sender.send.mock.calls.some(call => call[1]?.type === 'permission-request')).toBe(false)
+
+    const child = fixture('explorer')
+    const childRead = child.prepare('read', { path })
+    expect(await childRead.pending).toBeUndefined()
+    expect(JSON.stringify(await childRead.execute())).toContain('external content')
+    expect(child.sender.send.mock.calls.some(call => call[1]?.type === 'permission-request')).toBe(false)
   })
   it('allows full-mode external read and listing without prompts', async () => {
     const f = fixture(), path = join(f.root, 'outside.txt'); writeFileSync(path, 'external content')
@@ -55,15 +57,15 @@ describe('Harness external file access', () => {
     }
     expect(f.sender.send.mock.calls.some(call => call[1]?.type === 'permission-request')).toBe(false)
   })
-  it('edits an external file in full mode and does not grant its sibling', async () => {
+  it('edits an external file in full mode and allows other reads without prompts', async () => {
     const f = fixture(), path = join(f.root, 'outside.txt'), sibling = join(f.root, 'sibling.txt')
     writeFileSync(path, 'old content'); writeFileSync(sibling, 'private sibling')
     const call = f.prepare('edit', { path, edits: [{ oldText: 'old', newText: 'new' }] }, 'full')
     expect(await call.pending).toBeUndefined(); await call.execute()
     expect(readFileSync(path, 'utf8')).toBe('new content')
-    const denied = f.prepare('read', { path: sibling }); await f.approve(false)
-    expect(await denied.pending).toMatchObject({ block: true })
-    await expect(denied.execute()).rejects.toThrow('工具只能访问项目目录内的文件')
+    const read = f.prepare('read', { path: sibling })
+    expect(await read.pending).toBeUndefined()
+    expect(JSON.stringify(await read.execute())).toContain('private sibling')
   })
   it('writes a new external file after approval, records changes, and reports that automatic rewind is unavailable', async () => {
     const f = fixture(), path = join(f.root, 'new', 'output.txt')
@@ -77,12 +79,12 @@ describe('Harness external file access', () => {
     expect(preview.canApply).toBe(false)
     expect(preview.unsafeFiles[0]?.reason).toBe('external_path')
   })
-  it('keeps in-project reads prompt-free and blocks unattended external reads in default mode', async () => {
+  it('keeps both in-project and external reads prompt-free in default mode', async () => {
     const f = fixture(); writeFileSync(join(f.directory, 'note.txt'), 'inside')
     const inside = f.prepare('read', { path: 'note.txt' }); expect(await inside.pending).toBeUndefined()
     expect(JSON.stringify(await inside.execute())).toContain('inside')
     const outside = f.prepare('read', { path: f.root }, 'default', true)
-    expect(await outside.pending).toMatchObject({ block: true })
+    expect(await outside.pending).toBeUndefined()
   })
   it('treats a new file through a project junction as external and rejects retargeting after approval', async () => {
     const f = fixture(), outside = join(f.root, 'outside'), other = join(f.root, 'other'), link = join(f.directory, 'linked')
@@ -95,18 +97,5 @@ describe('Harness external file access', () => {
     rmSync(link); symlinkSync(other, link, process.platform === 'win32' ? 'junction' : 'dir')
     await expect(call.execute()).rejects.toThrow('符号链接')
     expect(() => readFileSync(join(other, 'new.txt'))).toThrow()
-  })
-  it('applies the same external-read approval to explorer subtasks', async () => {
-    const f = fixture('explorer'), path = join(f.root, 'outside.txt'); writeFileSync(path, 'child content')
-    const call = f.prepare('read', { path }); await f.approve(true)
-    expect(await call.pending).toBeUndefined()
-    expect(JSON.stringify(await call.execute())).toContain('child content')
-  })
-  it('rejects a changed path during approval and requires a new request after a hook rewrites the target', async () => {
-    const f = fixture(), path = join(f.root, 'outside.txt'), other = join(f.root, 'other.txt')
-    writeFileSync(path, 'first'); writeFileSync(other, 'second')
-    const args = { path }, call = f.prepare('read', args)
-    await f.approve(true); args.path = other
-    expect(await call.pending).toMatchObject({ block: true })
   })
 })

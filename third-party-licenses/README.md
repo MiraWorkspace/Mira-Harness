@@ -8,6 +8,7 @@
 | 来源 | 许可证 | 原文及改编记录 |
 | --- | --- | --- |
 | [ZCode](https://github.com/zai-org/ZCode)（版本按来源清单） | Apache-2.0 | [LICENSE](zcode/LICENSE)、[NOTICE](zcode/NOTICE.md)、[复用来源与修改说明](zcode/ADAPTATIONS.md) |
+| [Vue Bits](https://github.com/DavidHDev/vue-bits) Aurora 组件（核验提交 `15416786da0a39a844c95b06e324fa8b78cd3251`） | MIT + Commons Clause v1.0 | [LICENSE](vue-bits/LICENSE.md)、[来源与移植说明](vue-bits/README.md)；移植为 React 组件仅作应用内生图加载装饰，不再分发组件本身 |
 | [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) 固定核验提交 `cb1dfb6d9cb73b15681a93939983d75dbba7bf5b` | MIT | [LICENSE](material-icon-theme/LICENSE)、[图标来源及映射](material-icon-theme/README.md)；16 个本地文件类型图标随应用内联 |
 | [TanStack React Virtual](https://github.com/TanStack/virtual/tree/main/packages/react-virtual) 3.14.13 | MIT | [LICENSE](tanstack/react-virtual/LICENSE)、[版本与用途](tanstack/README.md) |
 | [React Resizable Panels](https://github.com/bvaughn/react-resizable-panels) 4.8.0 | MIT | [LICENSE](react-resizable-panels/LICENSE-MIT)、[版本与用途](react-resizable-panels/README.md)；主体对话与右面板使用库的公开 API |

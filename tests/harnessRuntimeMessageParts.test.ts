@@ -69,6 +69,28 @@ describe('authoritative ordered Harness message parts', () => {
     expect(f.events.some(event => event.type === 'tool-call' && event.payload.image?.content === 'aW1hZ2U=')).toBe(true)
   })
 
+  it('records a reference-only image marker when read returns a workspace picture, without persisting base64', async () => {
+    const f = setup()
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+    writeFileSync(join(f.root, 'project', 'shot.png'), png)
+    const registry = (f.runtime as any).tools(f.sender, f.sessionId, { runId: 'read-run' })
+    const id = registry.prepareTool('call', 'read', { path: 'shot.png' })
+    const result = await registry.tools.find((tool: any) => tool.name === 'read').execute(id, { path: 'shot.png' })
+    expect(result.content.some((block: any) => block.type === 'image')).toBe(true)
+    registry.settleTool('call', 'read', { path: 'shot.png' }, result, false, false)
+    const record = f.database.harness.getSession(f.sessionId).toolCalls.find(tool => tool.tool === 'read')!
+    expect(record.status).toBe('ok')
+    expect(record.imageRef).toEqual({ path: 'shot.png', mediaType: 'image/png' })
+    expect(record.image).toBeUndefined()
+    expect(JSON.stringify(f.database.harness.getSession(f.sessionId).toolCalls)).not.toContain(png.toString('base64'))
+    expect(f.events.some(event => event.type === 'tool-call' && (event.payload as any).imageRef?.path === 'shot.png')).toBe(true)
+    const textId = registry.prepareTool('text-call', 'read', { path: 'note.txt' })
+    const text = await registry.tools.find((tool: any) => tool.name === 'read').execute(textId, { path: 'note.txt' })
+    registry.settleTool('text-call', 'read', { path: 'note.txt' }, text, false, false)
+    const textRecord = f.database.harness.getSession(f.sessionId).toolCalls.find(tool => tool.target === 'note.txt')!
+    expect(textRecord.imageRef).toBeUndefined()
+  })
+
   it('persists the admitted model identity through live activities and the settled reply without adding a model prompt', async () => {
     const f = setup(), model = { providerId: 'p', providerName: 'Test', modelId: 'test' }
     vi.spyOn(Agent.prototype, 'prompt').mockImplementation(async function (this: Agent) {

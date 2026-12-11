@@ -45,6 +45,15 @@ staticMarkdown.renderer.rules.fence = (tokens, index, _options, environment) => 
   return `<div class="markdown-code-block"><button type="button" class="markdown-code-copy" data-code="${encodeURIComponent(token.content)}" aria-label="复制代码" title="复制代码"><svg class="markdown-code-copy__icon" aria-hidden="true" viewBox="0 0 1024 1024"><path fill="currentColor" d="M768 832a128 128 0 0 1-128 128H192A128 128 0 0 1 64 832V384a128 128 0 0 1 128-128v64a64 64 0 0 0-64 64v448a64 64 0 0 0 64 64h448a64 64 0 0 0 64-64z"/><path fill="currentColor" d="M384 128a64 64 0 0 0-64 64v448a64 64 0 0 0 64 64h448a64 64 0 0 0 64-64V192a64 64 0 0 0-64-64zm0-64h448a128 128 0 0 1 128 128v448a128 128 0 0 1-128 128H384a128 128 0 0 1-128-128V192A128 128 0 0 1 384 64"/></svg></button>${code}</div>\n`
 }
 installHarnessCitations(staticMarkdown)
+const defaultImage = staticMarkdown.renderer.rules.image ?? ((tokens, index, options, _env, renderer) => renderer.renderToken(tokens, index, options))
+staticMarkdown.renderer.rules.image = (tokens, index, options, env, renderer) => {
+  const source = String(tokens[index].attrGet('src') || '')
+  const link = miraMessageLink(source, typeof env?.directory === 'string' ? env.directory : undefined)
+  if (link?.kind !== 'file' || !/\.(?:png|jpe?g|webp|gif|apng|avif|bmp|ico)$/i.test(link.target)) return defaultImage(tokens, index, options, env, renderer)
+  const label = tokens[index].content || link.target.split('/').pop() || '图片'
+  const href = /^[a-z]:/i.test(link.target) ? '/' + link.target : link.target
+  return `<a href="${staticMarkdown.utils.escapeHtml(href)}" class="mira-message-file-link">${staticMarkdown.utils.escapeHtml(label)}<img src="${staticMarkdown.utils.escapeHtml(miraFileTreeIcon(link.target))}" width="16" height="16" alt="" aria-hidden="true" /></a>`
+}
 const defaultLinkOpen = staticMarkdown.renderer.rules.link_open ?? ((tokens, index, options, _env, renderer) => renderer.renderToken(tokens, index, options))
 staticMarkdown.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
   const link = miraMessageLink(String(tokens[index].attrGet('href') || ''), typeof env?.directory === 'string' ? env.directory : undefined)
@@ -63,13 +72,25 @@ function MessageLink({ href, children }: { href?: string; children?: import('rea
 
 // Rewrite local targets before Streamdown hardening, while keeping its sanitizers.
 function rewriteMessageFileLinks(options: { directory?: string }) {
-  type LinkNode = { tagName?: string; properties?: { href?: unknown }; children?: LinkNode[] }
+  type LinkNode = { type?: string; tagName?: string; value?: string; properties?: { href?: unknown; src?: unknown; alt?: unknown }; children?: LinkNode[] }
   return (tree: LinkNode) => {
     const visit = (node: LinkNode) => {
       const href = node.properties?.href
       if (node.tagName === 'a' && typeof href === 'string') {
         const link = miraMessageLink(href, options.directory)
         if (link?.kind === 'file') node.properties!.href = /^[a-z]:/i.test(link.target) ? '/' + link.target : link.target
+      }
+      const src = node.properties?.src
+      if (node.tagName === 'img' && typeof src === 'string') {
+        const link = miraMessageLink(src, options.directory)
+        if (link?.kind === 'file' && /\.(?:png|jpe?g|webp|gif|apng|avif|bmp|ico)$/i.test(link.target)) {
+          const target = /^[a-z]:/i.test(link.target) ? '/' + link.target : link.target
+          const label = typeof node.properties?.alt === 'string' && node.properties.alt ? node.properties.alt : link.target.split('/').pop() || '图片'
+          node.type = 'element'
+          node.tagName = 'a'
+          node.properties = { href: target }
+          node.children = [{ type: 'text', value: label }]
+        }
       }
       node.children?.forEach(visit)
     }
