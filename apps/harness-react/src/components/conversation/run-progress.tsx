@@ -224,6 +224,7 @@ export function GeneratedImageLoading({ processing = false }: { processing?: boo
   const settings = useMemo(() => ({
     colorStops: dark ? ['#4c6fff', '#8b5cf6', '#06b6d4'] : ['#6f9bff', '#a78bfa', '#67d4f0'],
     lightMode: !dark,
+    speed: 2.0,
     brightness: dark ? 0.85 : 0.9,
     opacity: dark ? 1 : 0.8,
     processing,
