@@ -1,31 +1,43 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { ArrowLeft, ArrowRight, Download, ImageOff, LoaderCircle, Minus, Plus, RotateCw, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Download, FolderOpen, ImageOff, LoaderCircle, Maximize2, Minus, PanelRight, Plus, RotateCw, Scan, X } from 'lucide-react'
 import type { HarnessMessageAttachment } from '../../../../../src/config/harness'
 import { isHarnessImageMediaType } from '../../../../../src/config/harness'
 import { MiraBinaryAttachmentPreview } from './MiraBinaryAttachmentPreview'
 
 export type MiraAttachmentGalleryItem = {
-  path: string; name: string; attachment?: HarnessMessageAttachment; error?: string; onRetry?: () => void
+  path: string; name: string; attachment?: HarnessMessageAttachment; error?: string; onRetry?: () => void; source?: string
 }
 
-export function MiraAttachmentPreview({ attachment, gallery, onSave, onClose }: {
+/** 文件操作只对工作区内的附件开放；冻结附件与外部绝对路径不暴露宿主路径。 */
+export type MiraAttachmentFileActions = {
+  openInPanel?: (path: string) => void
+  revealInFolder?: (path: string) => Promise<unknown>
+  saveCopy?: (path: string) => Promise<unknown>
+}
+
+export function MiraAttachmentPreview({ attachment, gallery, onSave, onClose, source, fileActions }: {
   attachment?: HarnessMessageAttachment; gallery?: MiraAttachmentGalleryItem[]
   onSave?: (attachment: HarnessMessageAttachment) => Promise<unknown>; onClose: () => void
+  source?: string; fileActions?: MiraAttachmentFileActions
 }) {
   const [selection, setSelection] = useState<{ origin?: string; path?: string }>({})
   const [scale, setScale] = useState(1)
+  const [natural, setNatural] = useState(false)
   const [offset, setOffset] = useState({ x: 0, y: 0 })
   const [imageState, setImageState] = useState<{ attachment: HarnessMessageAttachment; attempt: number; failed: boolean }>()
   const [attempt, setAttempt] = useState(0)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
+  const [actionError, setActionError] = useState('')
   const viewport = useRef<HTMLDivElement>(null)
   const image = useRef<HTMLImageElement>(null)
   const restoreFocus = useRef<HTMLElement | null>(null)
   const lifetime = useRef(0)
   const currentItem = useRef(attachment?.path)
   const drag = useRef<{ id: number; x: number; y: number; offset: typeof offset } | null>(null)
+  const scaleRef = useRef(1)
+  scaleRef.current = scale
   const imageMode = isHarnessImageMediaType(attachment?.mediaType)
   const binaryMode = Boolean(attachment?.mediaType && !imageMode)
   const items = imageMode && gallery?.length ? gallery : attachment ? [{ path: attachment.path, name: attachment.name, attachment }] : []
@@ -35,6 +47,11 @@ export function MiraAttachmentPreview({ attachment, gallery, onSave, onClose }: 
   const value = item?.attachment
   const decoded = Boolean(value && imageState?.attachment === value && imageState.attempt === attempt && !imageState.failed)
   const decodeError = Boolean(value && imageState?.attachment === value && imageState.attempt === attempt && imageState.failed)
+  // 冻结附件（mira-attachment:）与外部绝对路径不在工作区内，不提供文件操作。
+  const workspaceFile = Boolean(item && !item.path.startsWith('mira-attachment:') && !item.path.startsWith('/') && !item.path.includes('\\') && !/^[a-z]:/i.test(item.path))
+  const canOpenInPanel = Boolean(workspaceFile && fileActions?.openInPanel)
+  const canReveal = Boolean(workspaceFile && fileActions?.revealInFolder)
+  const canSaveCopy = Boolean(workspaceFile && fileActions?.saveCopy)
   currentItem.current = item?.path
   const releaseDrag = () => {
     const id = drag.current?.id, canvas = viewport.current
@@ -42,11 +59,13 @@ export function MiraAttachmentPreview({ attachment, gallery, onSave, onClose }: 
     if (id !== undefined && canvas?.hasPointerCapture(id)) canvas.releasePointerCapture(id)
   }
   const reset = () => { releaseDrag(); setScale(1); setOffset({ x: 0, y: 0 }) }
+  const fitView = () => { reset(); setNatural(false) }
+  const actualView = () => { releaseDrag(); setScale(1); setOffset({ x: 0, y: 0 }); setNatural(true) }
   useEffect(() => {
     lifetime.current++; setSelection({}); setSaving(false)
     return () => { lifetime.current++; releaseDrag() }
   }, [attachment?.path])
-  useEffect(() => { reset(); setSaveError('') }, [attachment?.path, item?.path])
+  useEffect(() => { fitView(); setSaveError(''); setActionError('') }, [attachment?.path, item?.path])
   const clamp = (position: typeof offset, zoom: number) => {
     const canvas = viewport.current, bitmap = image.current
     if (!canvas || !bitmap) return { x: 0, y: 0 }
@@ -70,6 +89,32 @@ export function MiraAttachmentPreview({ attachment, gallery, onSave, onClose }: 
     const next = Math.max(0.5, Math.min(3, scale + delta))
     setScale(next); setOffset(previous => clamp(previous, next))
   }
+  // 原始尺寸的大图即使未缩放也会溢出视口，必须允许拖动。
+  const canPan = (zoom: number) => {
+    const canvas = viewport.current, bitmap = image.current
+    return Boolean(canvas && bitmap && (bitmap.offsetWidth * zoom > canvas.clientWidth || bitmap.offsetHeight * zoom > canvas.clientHeight))
+  }
+  const runFileAction = (path: string, action?: (path: string) => Promise<unknown>) => {
+    if (!action) return
+    const version = lifetime.current
+    setActionError('')
+    void Promise.resolve().then(() => action(path)).catch(error => { if (lifetime.current === version && currentItem.current === path) setActionError(error instanceof Error ? error.message : '操作失败，请重试。') })
+  }
+  useEffect(() => {
+    const canvas = viewport.current
+    if (!attachment || !canvas || typeof canvas.addEventListener !== 'function') return
+    // React 把根容器上的 wheel 注册为 passive，onWheel 里 preventDefault 无效；这里用原生监听接管滚轮缩放。
+    const onWheel = (event: WheelEvent) => {
+      if (!imageMode || !decoded) return
+      event.preventDefault()
+      // 同一帧内的多次滚轮事件要立即叠加，不能等下一次渲染再读 scale。
+      const next = Math.max(0.5, Math.min(3, scaleRef.current * (event.deltaY < 0 ? 1.1 : 1 / 1.1)))
+      scaleRef.current = next
+      setScale(Math.round(next * 100) / 100); setOffset(previous => clamp(previous, next))
+    }
+    canvas.addEventListener('wheel', onWheel, { passive: false })
+    return () => canvas.removeEventListener('wheel', onWheel)
+  }, [attachment?.path, item?.path, imageMode, decoded])
   const endDrag = (event: PointerEvent<HTMLDivElement>) => {
     drag.current = null
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
@@ -86,12 +131,16 @@ export function MiraAttachmentPreview({ attachment, gallery, onSave, onClose }: 
       }}>
         <div className={imageMode ? 'mira-attachment-preview__actions' : 'mira-attachment-preview__header'}>
           <Dialog.Title className={imageMode ? 'sr-only' : undefined}>{item?.name || attachment.name}</Dialog.Title>
+          {imageMode && <span className="mira-attachment-preview__source" title={item?.source || source || item?.name || attachment.name}>{item?.source || source || item?.name || attachment.name}</span>}
           {onSave && <button type="button" aria-label="保存附件" title="保存附件" disabled={!value || saving || decodeError} onClick={() => {
             if (!value || saving) return
             const version = lifetime.current, savedPath = item.path
             setSaving(true); setSaveError('')
             void onSave(value).catch(error => { if (lifetime.current === version && currentItem.current === savedPath) setSaveError(error instanceof Error ? error.message : '保存失败，请重试。') }).finally(() => { if (lifetime.current === version) setSaving(false) })
           }}>{saving ? <LoaderCircle size={18} className="animate-spin" /> : <Download size={18} />}</button>}
+          {canOpenInPanel && item && <button type="button" aria-label="在侧边面板打开" title="在侧边面板打开" onClick={() => { fileActions!.openInPanel!(item.path); onClose() }}><PanelRight size={18} /></button>}
+          {canReveal && item && <button type="button" aria-label="在文件夹中显示" title="在文件夹中显示" onClick={() => runFileAction(item.path, fileActions!.revealInFolder)}><FolderOpen size={18} /></button>}
+          {canSaveCopy && item && <button type="button" aria-label="下载图片" title="下载图片" onClick={() => runFileAction(item.path, fileActions!.saveCopy)}><Download size={18} /></button>}
           <Dialog.Close type="button" aria-label="关闭附件预览" title="关闭附件预览"><X size={18} /></Dialog.Close>
         </div>
         <Dialog.Description className="sr-only">{imageMode ? '使用左右方向键切换图片，缩放后可拖动查看。' : binaryMode ? '已添加文件的原始内容预览' : '已添加文本附件的内容预览'}</Dialog.Description>
@@ -100,7 +149,7 @@ export function MiraAttachmentPreview({ attachment, gallery, onSave, onClose }: 
           <button type="button" className="mira-attachment-preview__next" aria-label="下一张图片" title="下一张图片（→）" onClick={() => navigate(1)}><ArrowRight size={18} /></button>
         </>}
         <div className={`mira-attachment-preview__body${binaryMode ? ' mira-attachment-preview__body--binary' : ''}`} ref={viewport} onPointerDown={event => {
-          if (!imageMode || !decoded || scale <= 1 || event.button !== 0) return
+          if (!imageMode || !decoded || event.button !== 0 || !canPan(scale)) return
           event.currentTarget.setPointerCapture(event.pointerId)
           drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, offset }
         }} onPointerMove={event => {
@@ -108,17 +157,20 @@ export function MiraAttachmentPreview({ attachment, gallery, onSave, onClose }: 
           if (start?.id === event.pointerId) setOffset(clamp({ x: start.offset.x + event.clientX - start.x, y: start.offset.y + event.clientY - start.y }, scale))
         }} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={() => { drag.current = null }}>
           {imageMode ? item?.error || decodeError ? <div className="mira-attachment-preview__notice" role="alert"><ImageOff size={24} /><p>{item?.error || '图片无法解码，请重试或切换其他图片。'}</p><button type="button" onClick={() => { setImageState(undefined); setAttempt(previous => previous + 1); item?.onRetry?.() }}><RotateCw size={14} />重试</button></div>
-            : value?.content ? <><img key={`${item.path}:${attempt}`} ref={image} src={`data:${value.mediaType};base64,${value.content}`} alt={item.name} draggable={false} onLoad={() => { reset(); setImageState({ attachment: value, attempt, failed: false }) }} onError={() => setImageState({ attachment: value, attempt, failed: true })} style={{ visibility: decoded ? 'visible' : 'hidden', transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})` }} />{!decoded && <LoaderCircle size={24} className="mira-attachment-preview__loading animate-spin" aria-label="正在加载图片" />}</>
+            : value?.content ? <><img key={`${item.path}:${attempt}`} ref={image} src={`data:${value.mediaType};base64,${value.content}`} alt={item.name} draggable={false} onLoad={() => { reset(); setImageState({ attachment: value, attempt, failed: false }) }} onError={() => setImageState({ attachment: value, attempt, failed: true })} className={natural ? 'is-natural' : undefined} style={{ visibility: decoded ? 'visible' : 'hidden', transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})` }} />{!decoded && <LoaderCircle size={24} className="mira-attachment-preview__loading animate-spin" aria-label="正在加载图片" />}</>
               : <LoaderCircle size={24} className="animate-spin" aria-label="正在读取图片" />
             : binaryMode && value ? <MiraBinaryAttachmentPreview key={value.path} attachment={value} /> : <pre>{value?.content}</pre>}
         </div>
         {imageMode && <div className="mira-attachment-preview__zoom" aria-label="图片缩放">
+          <button type="button" aria-label="适应窗口" title="适应窗口" aria-pressed={!natural} disabled={!decoded} onClick={fitView}><Maximize2 size={16} /></button>
+          <button type="button" aria-label="原始大小" title="原始大小" aria-pressed={natural && scale === 1} disabled={!decoded} onClick={actualView}><Scan size={16} /></button>
           <button type="button" aria-label="缩小图片" title="缩小图片" disabled={!decoded || scale <= 0.5} onClick={() => zoom(-0.5)}><Minus size={16} /></button>
           <span aria-live="polite">{Math.round(scale * 100)}%</span>
           <button type="button" aria-label="放大图片" title="放大图片" disabled={!decoded || scale >= 3} onClick={() => zoom(0.5)}><Plus size={16} /></button>
           <span className="sr-only" role="status">第 {index + 1} 张，共 {items.length} 张图片</span>
         </div>}
         {saveError && <p className="mira-attachment-preview__save-error" role="alert">{saveError}</p>}
+        {actionError && <p className="mira-attachment-preview__save-error" role="alert">{actionError}</p>}
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>

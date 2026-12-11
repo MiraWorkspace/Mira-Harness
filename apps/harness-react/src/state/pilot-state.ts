@@ -68,6 +68,7 @@ export interface PilotHost {
   listEditors?(refresh?: boolean): Promise<Array<{ id: string; name: string; icon?: string }>>
   getWorkspaceHtmlUrl?(scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string): Promise<string>
   revealWorkspaceFile?(scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string): Promise<void>
+  saveWorkspaceFileCopy?(scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string): Promise<HarnessAttachmentSaveResult>
   openProjectFileInEditor?(projectId: string, path: string, editorId: string, rootPath?: string): Promise<void>
   openFileInEditor?(sessionId: string, path: string, editorId: string): Promise<void>
   readProjectFile?(projectId: string, path: string, rootPath?: string): Promise<{ path: string; content: string }>
@@ -1250,6 +1251,8 @@ export class PilotController {
   unwatchFilesFor(sessionId: string, watchId: string) { return this.host.unwatchFiles?.(sessionId, watchId) ?? Promise.resolve() }
   getWorkspaceHtmlUrl(scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string) { return this.require('getWorkspaceHtmlUrl')(scope, path) }
   revealWorkspaceFile(scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string) { return this.require('revealWorkspaceFile')(scope, path) }
+  get supportsWorkspaceFileCopy() { return Boolean(this.host.saveWorkspaceFileCopy) }
+  saveWorkspaceFileCopy(scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string) { return this.require('saveWorkspaceFileCopy')(scope, path) }
   listEditors(refresh = false) { return this.host.listEditors?.(refresh) ?? Promise.resolve([]) }
   openProjectFileInEditor(projectId: string, path: string, editorId: string, rootPath?: string) { return this.require('openProjectFileInEditor')(projectId, path, editorId, rootPath) }
   openFileInEditorFor(sessionId: string, path: string, editorId: string) { return this.host.openFileInEditor ? this.host.openFileInEditor(sessionId, path, editorId) : Promise.reject(new Error('当前宿主不支持外部编辑器')) }

@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type { MiraWorkspaceHtml } from '../services/miraWorkspaceHtml'
 import type { MiraWorkspaceMedia } from '../services/miraWorkspaceMedia'
-import { mkdir, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, stat, writeFile } from 'node:fs/promises'
 import { realpathSync } from 'node:fs'
 import { basename } from 'node:path'
 import type { PlatformDatabase } from '../storage/database'
@@ -709,6 +709,29 @@ export function registerPlatformIpcHandlers({ computerSettings, remoteControl, d
           if (info.isDirectory()) { const error = await shell.openPath(file.target); if (error) throw new Error(error) }
           else if (info.isFile()) shell.showItemInFolder(file.target)
           else throw new Error('只能打开文件或文件夹')
+        })
+      }
+      case 'files.save-copy': {
+        const workspace = fileWorkspace(call)
+        return resolveHarnessWorkspacePath(workspace.directory, call.path).then(async file => {
+          const info = await stat(file.target)
+          assertFileWorkspace(call, workspace)
+          if (!info.isFile()) throw new Error('只能另存文件')
+          // 只在用户选定的位置写出一份副本，绝不覆盖工作区内的源文件。
+          const owner = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getFocusedWindow()
+          const name = basename(file.target).replace(/[\u0000-\u001f\u007f]/g, '')
+          const options: SaveDialogOptions = { title: '保存图片副本', defaultPath: name && name !== '.' && name !== '..' ? name : '图片', buttonLabel: '保存' }
+          let result
+          try { result = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options) }
+          catch { throw new Error('图片保存失败，请重试。') }
+          if (result.canceled) return { status: 'canceled' } satisfies HarnessAttachmentSaveResult
+          if (!result.filePath) throw new Error('图片保存失败，请重试。')
+          // 等待系统对话框期间会话可能已删除、授权可能已撤销。
+          if (event.sender.isDestroyed?.()) throw new Error('Harness 连接已关闭')
+          assertFileWorkspace(call, workspace)
+          try { await copyFile(file.target, result.filePath) }
+          catch { throw new Error('图片保存失败，请重试。') }
+          return { status: 'saved' } satisfies HarnessAttachmentSaveResult
         })
       }
       case 'files.media-open': {

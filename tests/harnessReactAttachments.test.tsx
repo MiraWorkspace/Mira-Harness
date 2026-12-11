@@ -402,4 +402,62 @@ describe('Mira attachment controls', () => {
     expect(view.find(props => props['aria-label'] === '放大图片').disabled).toBe(false)
     expect(view.query(props => props['aria-label'] === '正在加载图片')).toBeUndefined()
   })
+
+  it('zooms with the wheel and switches between fit and actual size', async () => {
+    const listeners = new Map<string, (event: unknown) => void>()
+    const canvas = { clientWidth: 100, clientHeight: 100, addEventListener: vi.fn((type: string, listener: (event: unknown) => void) => { listeners.set(type, listener) }), removeEventListener: vi.fn() }
+    const view = mounted(() => MiraAttachmentPreview({ attachment: image, gallery: [{ path: image.path, name: image.name, attachment: image }], onClose: vi.fn() }))
+    await view.drain()
+    ;(view.find(props => props.className === 'mira-attachment-preview__body').ref as { current: unknown }).current = canvas
+    ;(view.find((_, type) => type === 'img').ref as { current: unknown }).current = { offsetWidth: 100, offsetHeight: 100 }
+    ;(view.find((_, type) => type === 'img').onLoad as () => void)(); await view.drain()
+    expect(canvas.addEventListener).toHaveBeenCalledWith('wheel', expect.any(Function), { passive: false })
+    const wheel = listeners.get('wheel')!
+    const preventDefault = vi.fn()
+    wheel({ deltaY: -100, preventDefault }); await view.drain()
+    expect(preventDefault).toHaveBeenCalledOnce()
+    expect((view.find((_, type) => type === 'img').style as { transform: string }).transform).toContain('scale(1.1)')
+    wheel({ deltaY: 100, preventDefault }); wheel({ deltaY: 100, preventDefault }); wheel({ deltaY: 100, preventDefault })
+    wheel({ deltaY: 100, preventDefault }); wheel({ deltaY: 100, preventDefault }); wheel({ deltaY: 100, preventDefault })
+    wheel({ deltaY: 100, preventDefault }); wheel({ deltaY: 100, preventDefault }); wheel({ deltaY: 100, preventDefault })
+    await view.drain()
+    expect((view.find((_, type) => type === 'img').style as { transform: string }).transform).toContain('scale(0.5)')
+    ;(view.find(props => props['aria-label'] === '原始大小').onClick as () => void)(); await view.drain()
+    expect(view.find((_, type) => type === 'img').className).toBe('is-natural')
+    expect(view.find(props => props['aria-label'] === '原始大小')['aria-pressed']).toBe(true)
+    ;(view.find(props => props['aria-label'] === '适应窗口').onClick as () => void)(); await view.drain()
+    expect(view.find((_, type) => type === 'img').className).toBeUndefined()
+    expect(view.find(props => props['aria-label'] === '适应窗口')['aria-pressed']).toBe(true)
+  })
+
+  it('labels the source and only offers file actions for workspace files', async () => {
+    const revealInFolder = vi.fn().mockResolvedValue(undefined), openInPanel = vi.fn(), saveCopy = vi.fn().mockResolvedValue({ status: 'saved' })
+    const fileActions = { openInPanel, revealInFolder, saveCopy }
+    const frozen = mounted(() => MiraAttachmentPreview({ attachment: image, gallery: [{ path: image.path, name: image.name, attachment: image }], source: 'Mira 生成的图片', fileActions, onClose: vi.fn() }))
+    await frozen.drain()
+    expect(frozen.find(props => props.className === 'mira-attachment-preview__source').children).toBe('Mira 生成的图片')
+    expect(frozen.query(props => props['aria-label'] === '在文件夹中显示')).toBeUndefined()
+    expect(frozen.query(props => props['aria-label'] === '在侧边面板打开')).toBeUndefined()
+    expect(frozen.query(props => props['aria-label'] === '下载图片')).toBeUndefined()
+    expect(frozen.query(props => props['aria-label'] === '打开方式')).toBeUndefined()
+    frozen.unmount(); hooks.slots = []; hooks.effects = []
+    const workspace = { ...image, path: 'out/sword.png', name: 'sword.png' }
+    const view = mounted(() => MiraAttachmentPreview({ attachment: workspace, gallery: [{ path: workspace.path, name: workspace.name, attachment: workspace }], fileActions, onClose: vi.fn() }))
+    await view.drain()
+    expect(view.find(props => props.className === 'mira-attachment-preview__source').children).toBe('sword.png')
+    ;(view.find(props => props['aria-label'] === '在文件夹中显示').onClick as () => void)(); await view.drain()
+    expect(revealInFolder).toHaveBeenCalledExactlyOnceWith('out/sword.png')
+    ;(view.find(props => props['aria-label'] === '在侧边面板打开').onClick as () => void)(); await view.drain()
+    expect(openInPanel).toHaveBeenCalledExactlyOnceWith('out/sword.png')
+    ;(view.find(props => props['aria-label'] === '下载图片').onClick as () => void)(); await view.drain()
+    expect(saveCopy).toHaveBeenCalledExactlyOnceWith('out/sword.png')
+    expect(view.query(props => props['aria-label'] === '打开方式')).toBeUndefined()
+  })
+
+  it('reports a failed file action without closing the preview', async () => {
+    const view = mounted(() => MiraAttachmentPreview({ attachment: { ...image, path: 'out/sword.png', name: 'sword.png' }, gallery: [], fileActions: { revealInFolder: () => Promise.reject(new Error('路径无效')) }, onClose: vi.fn() }))
+    await view.drain()
+    ;(view.find(props => props['aria-label'] === '在文件夹中显示').onClick as () => void)(); await view.drain()
+    expect(view.find(props => props.className === 'mira-attachment-preview__save-error').children).toBe('路径无效')
+  })
 })

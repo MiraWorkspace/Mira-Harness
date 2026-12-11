@@ -1,6 +1,6 @@
 import { ArrowUpRight, Bot, Check, ChevronRight, CircleAlert, FilePlus2, FileText, FolderOpen, Globe2, Image as ImageIcon, ImagePlus, LoaderCircle, Monitor, Pencil, Search, Square, TerminalSquare, Wrench } from 'lucide-react'
 import * as Collapsible from '@radix-ui/react-collapsible'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { HarnessRunActivity, HarnessRunSummary, HarnessSubtask, ToolCallRecord } from '../../../../../src/config/harness'
 import { isHarnessImageMediaType } from '../../../../../src/config/harness'
 import { cn } from '../../lib/utils'
@@ -16,6 +16,7 @@ import { miraCommandExecutionStatus, miraRecordedCommand } from '../../lib/mira-
 import { MiraAttachmentPreview } from '../composer/MiraAttachmentPreview'
 import { MiraToolImagePreview } from './MiraToolImagePreview'
 import { MiraAuroraCanvas } from './MiraAuroraCanvas'
+import { MiraConversationContext } from './MiraConversationMessages'
 
 const ROLE_LABELS: Record<HarnessSubtask['role'], string> = { explorer: '探索', reviewer: '审查', tester: '测试', implementer: '实现' }
 const SUBTASK_STATUS: Partial<Record<HarnessSubtask['status'], string>> = {
@@ -206,11 +207,18 @@ export function ToolRecord({ tool, onOpenFile, onOpenCommand, hideIcon = false }
 }
 
 export function ImageToolPreview({ image, onLoad, onError }: { image: NonNullable<ToolCallRecord['image']>; onLoad?: () => void; onError?: () => void }) {
+  const { controller, sessionId, active, openFile } = useContext(MiraConversationContext)
   const [open, setOpen] = useState(false)
   const source = `data:${image.mediaType};base64,${image.content}`
   const path = image.path || 'generated-image'
   const attachment = useMemo(() => ({ path, name: path.split(/[\\/]/).pop() || '生成的图片', content: image.content, mediaType: isHarnessImageMediaType(image.mediaType) ? image.mediaType : undefined }), [path, image.content, image.mediaType])
-  return <><button type="button" className="mira-generated-image-card" aria-label="预览生成的图片" onClick={() => setOpen(true)}><img src={source} alt="生成的图片" onLoad={onLoad} onError={onError} /></button><MiraAttachmentPreview attachment={open ? attachment : undefined} onClose={() => setOpen(false)} /></>
+  // 生成图保存在工作区内，文件操作可以直接复用会话控制器。
+  const fileActions = useMemo(() => sessionId && active ? {
+    openInPanel: (target: string) => openFile(target),
+    revealInFolder: (target: string) => controller.revealWorkspaceFile({ sessionId }, target),
+    ...(controller.supportsWorkspaceFileCopy ? { saveCopy: (target: string) => controller.saveWorkspaceFileCopy({ sessionId }, target) } : {}),
+  } : undefined, [controller, sessionId, active, openFile])
+  return <><button type="button" className="mira-generated-image-card" aria-label="预览生成的图片" onClick={() => setOpen(true)}><img src={source} alt="生成的图片" onLoad={onLoad} onError={onError} /></button><MiraAttachmentPreview attachment={open ? attachment : undefined} source="Mira 生成的图片" fileActions={fileActions} onClose={() => setOpen(false)} /></>
 }
 
 export function GeneratedImageLoading({ processing = false }: { processing?: boolean }) {

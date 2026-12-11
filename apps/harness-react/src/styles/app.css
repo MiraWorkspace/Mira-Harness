@@ -83,7 +83,7 @@
 }
 /* Frozen message and draft attachment previews share the same desktop dialog. */
 .mira-attachment-preview__overlay { position: fixed; inset: 0; z-index: 100; background: transparent; }
-.mira-attachment-preview__overlay--gallery { background: rgb(0 0 0 / 60%); backdrop-filter: blur(4px); }
+.mira-attachment-preview__overlay--gallery { background: color-mix(in oklab, var(--color-background) 28%, transparent); backdrop-filter: blur(6px); }
 .mira-attachment-preview { position: fixed; inset: 10% 8%; z-index: 101; display: flex; min-width: 0; min-height: 0; flex-direction: column; overflow: hidden; border-radius: 12px; color: var(--color-foreground); background: var(--color-card); box-shadow: var(--shadow-dialog); }
 .mira-attachment-preview--binary { inset: auto; top: 50%; left: 50%; width: min(1024px, calc(100% - 32px)); height: min(760px, calc(100% - 32px)); transform: translate(-50%, -50%); }
 .mira-attachment-preview__header { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 16px; border-bottom: 1px solid var(--color-border); }
@@ -100,13 +100,16 @@
 .mira-attachment-preview--gallery .mira-attachment-preview__body { position: relative; padding: 0; overflow: hidden; cursor: grab; user-select: none; }
 .mira-attachment-preview--gallery .mira-attachment-preview__body:active { cursor: grabbing; }
 .mira-attachment-preview--gallery .mira-attachment-preview__body img { border-radius: 12px; background: var(--color-background); box-shadow: 0 16px 48px rgb(0 0 0 / 30%); }
+.mira-attachment-preview--gallery .mira-attachment-preview__body img.is-natural { max-width: none; max-height: none; }
 .mira-attachment-preview__actions { position: absolute; top: 16px; right: 16px; z-index: 2; display: flex; gap: 8px; }
+.mira-attachment-preview__source { position: fixed; top: 16px; left: 16px; z-index: 2; display: inline-flex; align-items: center; max-width: min(320px, 40vw); height: 36px; padding: 0 12px; overflow: hidden; border: 1px solid var(--color-border); border-radius: 999px; color: var(--color-foreground-subtle); background: var(--color-background); box-shadow: 0 4px 12px rgb(0 0 0 / 15%); font-size: var(--text-ui-sm); text-overflow: ellipsis; white-space: nowrap; }
 .mira-attachment-preview__actions button, .mira-attachment-preview__previous, .mira-attachment-preview__next { display: grid; width: 36px; height: 36px; flex: none; padding: 0; border: 1px solid var(--color-border); border-radius: 50%; place-items: center; color: var(--color-foreground); background: var(--color-background); box-shadow: 0 4px 12px rgb(0 0 0 / 15%); }
 .mira-attachment-preview__previous, .mira-attachment-preview__next { position: absolute; top: 50%; z-index: 2; transform: translateY(-50%); }
 .mira-attachment-preview__previous { left: 0; }
 .mira-attachment-preview__next { right: 0; }
 .mira-attachment-preview__zoom { position: absolute; bottom: 0; left: 50%; display: flex; align-items: center; gap: 8px; padding: 4px; border: 1px solid var(--color-border); border-radius: 24px; color: var(--color-foreground); background: var(--color-popover); box-shadow: 0 4px 12px rgb(0 0 0 / 15%); transform: translateX(-50%); }
 .mira-attachment-preview__zoom button { display: grid; width: 28px; height: 28px; border: 0; border-radius: 50%; place-items: center; color: inherit; background: transparent; }
+.mira-attachment-preview__zoom button[aria-pressed='true'] { background: var(--color-selected); }
 .mira-attachment-preview__zoom > span:not(.sr-only) { min-width: 48px; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; }
 .mira-attachment-preview button:disabled { cursor: default; opacity: .5; }
 .mira-attachment-preview button:hover:not(:disabled) { background: var(--color-hover); }

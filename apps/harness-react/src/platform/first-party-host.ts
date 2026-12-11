@@ -254,6 +254,7 @@ export class FirstPartyHarnessHost implements PilotHost {
   listEditors = (refresh = false) => this.call<Array<{ id: string; name: string; icon?: string }>>('editors.list', { refresh })
   getWorkspaceHtmlUrl = (scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string) => this.call<string>('files.browser-url', { ...scope, path })
   revealWorkspaceFile = (scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string) => this.call<void>('files.reveal', { ...scope, path })
+  saveWorkspaceFileCopy = (scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string) => this.call<HarnessAttachmentSaveResult>('files.save-copy', { ...scope, path })
   openProjectFileInEditor = (projectId: string, path: string, editorId: string, rootPath?: string) => this.call<void>('files.open-editor', { projectId, ...(rootPath ? { rootPath } : {}), path, editorId })
   openFileInEditor = (sessionId: string, path: string, editorId: string) => this.call<void>('files.open-editor', { sessionId, path, editorId })
   readFile = (sessionId: string, path: string) => this.call<{ path: string; content: string }>('files.read', { sessionId, path })
