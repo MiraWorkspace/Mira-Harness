@@ -66,6 +66,8 @@ export interface PilotHost {
   watchFiles?(sessionId: string, paths: string[]): Promise<{ watchId: string }>
   unwatchFiles?(sessionId: string, watchId: string): Promise<void>
   listEditors?(refresh?: boolean): Promise<Array<{ id: string; name: string; icon?: string }>>
+  listSystemOpeners?(scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string): Promise<{ default?: { id: string; name: string; icon?: string }; applications: Array<{ id: string; name: string; icon?: string }> }>
+  openFileWithSystemApp?(scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string, applicationPath: string): Promise<void>
   getWorkspaceHtmlUrl?(scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string): Promise<string>
   revealWorkspaceFile?(scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string): Promise<void>
   saveWorkspaceFileCopy?(scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string): Promise<HarnessAttachmentSaveResult>
@@ -1254,6 +1256,9 @@ export class PilotController {
   get supportsWorkspaceFileCopy() { return Boolean(this.host.saveWorkspaceFileCopy) }
   saveWorkspaceFileCopy(scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string) { return this.require('saveWorkspaceFileCopy')(scope, path) }
   listEditors(refresh = false) { return this.host.listEditors?.(refresh) ?? Promise.resolve([]) }
+  get supportsSystemOpeners() { return Boolean(this.host.listSystemOpeners) }
+  listSystemOpeners(scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string) { return this.host.listSystemOpeners ? this.host.listSystemOpeners(scope, path) : Promise.resolve({ applications: [] }) }
+  openFileWithSystemApp(scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string, applicationPath: string) { return this.host.openFileWithSystemApp ? this.host.openFileWithSystemApp(scope, path, applicationPath) : Promise.reject(new Error('当前宿主不支持系统打开方式')) }
   openProjectFileInEditor(projectId: string, path: string, editorId: string, rootPath?: string) { return this.require('openProjectFileInEditor')(projectId, path, editorId, rootPath) }
   openFileInEditorFor(sessionId: string, path: string, editorId: string) { return this.host.openFileInEditor ? this.host.openFileInEditor(sessionId, path, editorId) : Promise.reject(new Error('当前宿主不支持外部编辑器')) }
   onWorkspaceFilesChanged = (listener: (event: PilotWorkspaceFileEvent) => void) => { this.workspaceFileListeners.add(listener); return () => { this.workspaceFileListeners.delete(listener) } }

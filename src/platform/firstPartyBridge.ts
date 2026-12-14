@@ -221,6 +221,8 @@ export async function handleFirstPartyRequest(options: {
         if (method === 'files.search') throw new FirstPartyBridgeError('WORKSPACE_FILE_FAILED', fileErrors['工作目录搜索未完成'])
         if (method === 'files.watch' || method === 'files.unwatch') throw new FirstPartyBridgeError('WORKSPACE_FILE_FAILED', '文件变化监听失败，请使用手动刷新或重试。')
         if (method === 'files.open-editor') throw new FirstPartyBridgeError('WORKSPACE_FILE_FAILED', '编辑器打开失败，请检查应用或选择其他打开方式。')
+        if (method === 'files.system-openers') throw new FirstPartyBridgeError('WORKSPACE_FILE_FAILED', '无法读取系统打开方式，请重试。')
+        if (method === 'files.open-with') throw new FirstPartyBridgeError('WORKSPACE_FILE_FAILED', '无法用所选应用打开，请确认应用仍然可用。')
         if (method === 'files.read-image') throw new FirstPartyBridgeError('WORKSPACE_FILE_FAILED', '图片读取失败，请重试。')
         if (method === 'files.media-open' || method === 'files.media-close') throw new FirstPartyBridgeError('WORKSPACE_FILE_FAILED', '媒体读取失败，请刷新文件后重试。')
         if (method === 'files.git-status' || method === 'files.git-ignored') throw new FirstPartyBridgeError('WORKSPACE_FILE_FAILED', 'Git 状态读取失败，请检查 Git 是否安装或稍后刷新重试。')

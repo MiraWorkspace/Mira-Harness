@@ -22,6 +22,7 @@ import { listHarnessWorkspaceFiles, resolveHarnessWorkspacePath, readHarnessWork
 import type { HarnessTerminalSessions } from '../services/harnessTerminalSessions'
 import type { HarnessWorkspaceWatch } from '../services/harnessWorkspaceWatch'
 import { getInstalledHarnessEditors, openHarnessWorkspaceInEditor } from '../services/harnessWorkspaceEditors'
+import { listHarnessSystemOpeners, openHarnessWorkspaceInSystemApp } from '../services/harnessWorkspaceOpeners'
 import { readHarnessWorkspaceGit, readHarnessWorkspaceIgnored } from '../services/harnessWorkspaceGit'
 import type { SkillMarketplaceService } from '../services/skillMarketplace'
 import type { AutomationScheduler } from '../services/automationScheduler'
@@ -695,6 +696,14 @@ export function registerPlatformIpcHandlers({ computerSettings, remoteControl, d
       case 'files.open-editor': {
         const workspace = fileWorkspace(call)
         return openHarnessWorkspaceInEditor(workspace.directory, call.path, call.editorId, () => assertFileWorkspace(call, workspace))
+      }
+      case 'files.system-openers': {
+        const workspace = fileWorkspace(call)
+        return listHarnessSystemOpeners(workspace.directory, call.path).then(result => { assertFileWorkspace(call, workspace); return result })
+      }
+      case 'files.open-with': {
+        const workspace = fileWorkspace(call)
+        return openHarnessWorkspaceInSystemApp(workspace.directory, call.path, call.applicationPath, () => assertFileWorkspace(call, workspace))
       }
       case 'files.browser-url': {
         if (!workspaceHtml) throw new Error('HTML 预览服务不可用')

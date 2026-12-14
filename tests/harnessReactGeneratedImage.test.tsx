@@ -43,7 +43,7 @@ describe('generated image conversation', () => {
     expect(container.querySelector('a')?.hidden).toBe(true)
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="预览生成的图片"]')!.click())
     expect(document.querySelector('[role="dialog"]')).not.toBeNull()
-    expect(document.querySelector('[aria-label="图片缩放"]')).not.toBeNull()
+    expect(document.querySelector('[aria-label^="图片缩放"]')).not.toBeNull()
     await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="关闭附件预览"]')!.click())
   })
 

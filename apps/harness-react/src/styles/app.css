@@ -96,25 +96,41 @@
 .mira-attachment-preview__body--binary > video { max-width: 100%; max-height: 100%; }
 .mira-attachment-preview__body--binary > .mira-pdf-reader { width: 100%; height: 100%; }
 .mira-attachment-preview__body pre { align-self: stretch; width: 100%; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; }
-.mira-attachment-preview--gallery { inset: 16px; padding: 40px; border-radius: 0; background: transparent; box-shadow: none; pointer-events: auto; -webkit-app-region: no-drag; }
-.mira-attachment-preview--gallery .mira-attachment-preview__body { position: relative; padding: 0; overflow: hidden; cursor: grab; user-select: none; }
+.mira-attachment-preview--gallery { inset: 0; padding: 40px; overflow: visible; border-radius: 0; background: transparent; box-shadow: none; pointer-events: auto; -webkit-app-region: no-drag; }
+.mira-attachment-preview--gallery .mira-attachment-preview__body { position: relative; padding: 0; overflow: visible; cursor: grab; user-select: none; }
 .mira-attachment-preview--gallery .mira-attachment-preview__body:active { cursor: grabbing; }
-.mira-attachment-preview--gallery .mira-attachment-preview__body img { border-radius: 12px; background: var(--color-background); box-shadow: 0 16px 48px rgb(0 0 0 / 30%); }
+.mira-attachment-preview--gallery .mira-attachment-preview__body img { border-radius: 12px; background: var(--color-background); }
 .mira-attachment-preview--gallery .mira-attachment-preview__body img.is-natural { max-width: none; max-height: none; }
-.mira-attachment-preview__actions { position: absolute; top: 16px; right: 16px; z-index: 2; display: flex; gap: 8px; }
-.mira-attachment-preview__source { position: fixed; top: 16px; left: 16px; z-index: 2; display: inline-flex; align-items: center; max-width: min(320px, 40vw); height: 36px; padding: 0 12px; overflow: hidden; border: 1px solid var(--color-border); border-radius: 999px; color: var(--color-foreground-subtle); background: var(--color-background); box-shadow: 0 4px 12px rgb(0 0 0 / 15%); font-size: var(--text-ui-sm); text-overflow: ellipsis; white-space: nowrap; }
+.mira-attachment-preview__actions { position: absolute; top: 8px; right: 8px; z-index: 2; display: flex; gap: 6px; }
+.mira-attachment-preview__actions .mira-attachment-preview__category, .mira-attachment-preview__header .mira-attachment-preview__category { display: inline-flex; width: auto; height: 36px; flex: none; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid var(--color-border); border-radius: 999px; color: var(--color-foreground); background: var(--color-background); box-shadow: 0 4px 12px rgb(0 0 0 / 15%); font-size: var(--text-ui-sm); white-space: nowrap; }
+.mira-attachment-preview__actions .mira-attachment-preview__category { position: fixed; top: 8px; left: 8px; }
+.mira-attachment-preview__category > svg { flex: none; color: var(--color-foreground-subtle); }
+.mira-attachment-preview__source-menu { z-index: 120; min-width: 148px; }
+.mira-attachment-preview__source-item { display: flex; min-height: 28px; align-items: center; padding: 4px 8px; color: var(--color-foreground); font-size: var(--text-ui-base); line-height: 20px; user-select: none; }
 .mira-attachment-preview__actions button, .mira-attachment-preview__previous, .mira-attachment-preview__next { display: grid; width: 36px; height: 36px; flex: none; padding: 0; border: 1px solid var(--color-border); border-radius: 50%; place-items: center; color: var(--color-foreground); background: var(--color-background); box-shadow: 0 4px 12px rgb(0 0 0 / 15%); }
 .mira-attachment-preview__previous, .mira-attachment-preview__next { position: absolute; top: 50%; z-index: 2; transform: translateY(-50%); }
 .mira-attachment-preview__previous { left: 0; }
 .mira-attachment-preview__next { right: 0; }
-.mira-attachment-preview__zoom { position: absolute; bottom: 0; left: 50%; display: flex; align-items: center; gap: 8px; padding: 4px; border: 1px solid var(--color-border); border-radius: 24px; color: var(--color-foreground); background: var(--color-popover); box-shadow: 0 4px 12px rgb(0 0 0 / 15%); transform: translateX(-50%); }
-.mira-attachment-preview__zoom button { display: grid; width: 28px; height: 28px; border: 0; border-radius: 50%; place-items: center; color: inherit; background: transparent; }
-.mira-attachment-preview__zoom button[aria-pressed='true'] { background: var(--color-selected); }
-.mira-attachment-preview__zoom > span:not(.sr-only) { min-width: 48px; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; }
+.mira-attachment-preview__actions .mira-attachment-preview__zoom-trigger { display: inline-flex; width: auto; min-width: 96px; height: 36px; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 1px solid var(--color-border); border-radius: 999px; color: var(--color-foreground); background: var(--color-background); box-shadow: 0 4px 12px rgb(0 0 0 / 15%); font-size: var(--text-ui-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mira-attachment-preview__zoom-trigger > svg { flex: none; color: var(--color-foreground-subtle); }
+.mira-attachment-preview__zoom-trigger:disabled { opacity: .5; }
+.mira-attachment-preview__zoom-menu { z-index: 120; min-width: 160px; }
+.mira-attachment-preview__open { display: inline-flex; flex: none; align-items: center; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-background); box-shadow: 0 4px 12px rgb(0 0 0 / 15%); }
+.mira-attachment-preview__actions .mira-attachment-preview__open-trigger, .mira-attachment-preview__actions .mira-attachment-preview__open-menu-trigger { display: inline-flex; width: auto; height: 36px; flex: none; align-items: center; gap: 6px; padding: 0 10px; border: 0; border-radius: 0; color: var(--color-foreground); background: transparent; box-shadow: none; font-size: var(--text-ui-sm); white-space: nowrap; }
+.mira-attachment-preview__actions .mira-attachment-preview__open-menu-trigger { width: 30px; justify-content: center; padding: 0; border-left: 1px solid var(--color-border); color: var(--color-foreground-subtle); }
+.mira-attachment-preview__open:hover { background: color-mix(in oklab, var(--color-hover), var(--color-background)); }
+.mira-attachment-preview__actions .mira-attachment-preview__open-trigger:hover:not(:disabled), .mira-attachment-preview__actions .mira-attachment-preview__open-menu-trigger:hover:not(:disabled) { background: transparent; box-shadow: none; }
+.mira-attachment-preview__open-trigger > img { flex: none; border-radius: 4px; }
+.mira-attachment-preview__open-trigger > svg { flex: none; color: var(--color-foreground-subtle); }
+.mira-attachment-preview__open-trigger:disabled { opacity: .5; }
+.mira-attachment-preview__open-menu { z-index: 120; min-width: 200px; }
+.mira-attachment-preview__open-menu .harness-composer__menu-item > img { flex: none; border-radius: 4px; }
 .mira-attachment-preview button:disabled { cursor: default; opacity: .5; }
 .mira-attachment-preview button:hover:not(:disabled) { background: var(--color-hover); }
+.mira-attachment-preview__actions button:hover:not(:disabled), .mira-attachment-preview__previous:hover:not(:disabled), .mira-attachment-preview__next:hover:not(:disabled) { background: color-mix(in oklab, var(--color-hover), var(--color-background)); box-shadow: 0 4px 14px rgb(0 0 0 / 28%); }
 .mira-attachment-preview button:focus-visible { outline: 2px solid var(--color-input-border-focused); outline-offset: 3px; }
 .mira-attachment-preview__loading { position: absolute; color: var(--color-foreground); }
+.mira-attachment-preview__hint { z-index: 130; }
 .mira-attachment-preview__notice { display: grid; justify-items: center; gap: 12px; max-width: 480px; padding: 24px; border-radius: 12px; color: var(--color-foreground); background: var(--color-card); text-align: center; }
 .mira-attachment-preview__notice p { margin: 0; }
 .mira-attachment-preview__notice button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--color-border); border-radius: 6px; color: inherit; background: var(--color-background); }

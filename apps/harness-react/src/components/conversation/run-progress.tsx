@@ -217,6 +217,10 @@ export function ImageToolPreview({ image, onLoad, onError }: { image: NonNullabl
     openInPanel: (target: string) => openFile(target),
     revealInFolder: (target: string) => controller.revealWorkspaceFile({ sessionId }, target),
     ...(controller.supportsWorkspaceFileCopy ? { saveCopy: (target: string) => controller.saveWorkspaceFileCopy({ sessionId }, target) } : {}),
+    ...(controller.supportsSystemOpeners ? {
+      listOpeners: (target: string) => controller.listSystemOpeners({ sessionId }, target),
+      openWith: (target: string, applicationPath: string) => controller.openFileWithSystemApp({ sessionId }, target, applicationPath),
+    } : {}),
   } : undefined, [controller, sessionId, active, openFile])
   return <><button type="button" className="mira-generated-image-card" aria-label="预览生成的图片" onClick={() => setOpen(true)}><img src={source} alt="生成的图片" onLoad={onLoad} onError={onError} /></button><MiraAttachmentPreview attachment={open ? attachment : undefined} source="Mira 生成的图片" fileActions={fileActions} onClose={() => setOpen(false)} /></>
 }

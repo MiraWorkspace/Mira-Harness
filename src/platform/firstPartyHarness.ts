@@ -346,6 +346,13 @@ export function parseFirstPartyHarnessCall(method: string, raw: unknown) {
       if (!/^mira-[a-z-]+$/.test(editorId)) throw new Error('打开方式无效')
       return { method, ...workspaceScope(params), path: workspacePath(params.path, true), editorId } as const
     }
+    case 'files.system-openers':
+      return { method, ...workspaceScope(params), path: workspacePath(params.path) } as const
+    case 'files.open-with': {
+      const applicationPath = string(params.applicationPath, '系统应用', 4096)
+      if (!applicationPath.startsWith('/') || applicationPath.includes('\0')) throw new Error('打开方式无效')
+      return { method, ...workspaceScope(params), path: workspacePath(params.path), applicationPath } as const
+    }
     case 'files.search':
       return { method, ...workspaceScope(params), query: workspaceSearchQuery(params.query), refresh: params.refresh === undefined ? false : boolean(params.refresh, '刷新状态') } as const
     case 'files.git-status': return { method, ...workspaceScope(params) } as const

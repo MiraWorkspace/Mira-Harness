@@ -252,6 +252,8 @@ export class FirstPartyHarnessHost implements PilotHost {
   watchFiles = (sessionId: string, paths: string[]) => this.call<{ watchId: string }>('files.watch', { sessionId, paths })
   unwatchFiles = (sessionId: string, watchId: string) => this.call<void>('files.unwatch', { sessionId, watchId })
   listEditors = (refresh = false) => this.call<Array<{ id: string; name: string; icon?: string }>>('editors.list', { refresh })
+  listSystemOpeners = (scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string) => this.call<{ default?: { id: string; name: string; icon?: string }; applications: Array<{ id: string; name: string; icon?: string }> }>('files.system-openers', { ...scope, path })
+  openFileWithSystemApp = (scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string, applicationPath: string) => this.call<void>('files.open-with', { ...scope, path, applicationPath })
   getWorkspaceHtmlUrl = (scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string) => this.call<string>('files.browser-url', { ...scope, path })
   revealWorkspaceFile = (scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string) => this.call<void>('files.reveal', { ...scope, path })
   saveWorkspaceFileCopy = (scope: { projectId: string; rootPath?: string } | { sessionId: string }, path: string) => this.call<HarnessAttachmentSaveResult>('files.save-copy', { ...scope, path })
