@@ -36,11 +36,11 @@ Conversations, configuration, memory, and run history stay on your computer. Con
 
 ## Features
 
-### Preparing v0.1.0-beta.2
+### Preparing v0.1.0-beta.3
 
-This is the second beta of `0.1.0`; the source version is `0.1.0-beta.2`. Changes since Beta 1 include optional app installation and updates, Mira API 1.4 / SDK 0.4.0 support, native Workbench browsing and detached windows, resource and app storage management, and the OrcaRouter model provider. Workbench is released independently and keeps its own version number.
+This is the third beta of `0.1.0`; the source version is `0.1.0-beta.3`. Changes since Beta 2 include image generation and tiered image previews, attachment Save As and macOS Open With, workspace file drop and reference-based images, drag sorting for providers and model instances, a combined model/reasoning picker, and eight assistant tone presets. Workbench is released independently and keeps its own version number.
 
-See the [Beta 2 release notes](docs/releases/v0.1.0-beta.2.md) (Chinese) for changes, upgrade guidance, and installer acceptance requirements. Refer to the actual GitHub Release notes and assets for installer availability and signing status.
+See the [Beta 3 release notes](docs/releases/v0.1.0-beta.3.md) (Chinese) for changes, upgrade guidance, and installer acceptance requirements. Refer to the actual GitHub Release notes and assets for installer availability and signing status.
 
 ### Tasks and agent collaboration
 
