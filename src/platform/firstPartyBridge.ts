@@ -191,8 +191,8 @@ export async function handleFirstPartyRequest(options: {
           '只能打开工作目录中的文件或文件夹': '只能打开工作目录中的文件或文件夹。',
           '打开方式无效': '打开方式无效，请重新检测应用。',
           '打开方式无效或当前系统不支持': '打开方式无效或当前系统不支持，请选择其他应用。',
-          '图片格式暂不支持预览': '该图片格式暂不支持预览，请使用外部应用打开。',
-          '图片文件超过 4 MiB 预览限制': '图片超过 4 MiB 预览限制，请使用外部应用打开。',
+          '此文件不是支持预览的图片格式': '该图片格式暂不支持预览，请使用外部应用打开。',
+          '图片文件为空或大小不可读取': '图片文件为空或无法读取，请检查文件后重试。',
           '文件在读取期间发生变化，请重试': '文件在读取期间发生变化，请重试。',
           '图片读取失败，请重试': '图片读取失败，请重试。',
           '此文件不是支持预览的音视频格式': '此文件不是支持预览的音视频格式，请使用外部应用打开。',
@@ -208,7 +208,7 @@ export async function handleFirstPartyRequest(options: {
           'Git 元数据不能使用符号链接': 'Git 元数据不能使用符号链接，请选择正常的 Git 工作目录。',
           'Git 状态读取失败，请重试': 'Git 状态读取失败，请重试。',
         }
-        if (method === 'files.read-image' && failure === '目标不是文件') throw new FirstPartyBridgeError('WORKSPACE_FILE_FAILED', '该路径不是可预览的图片文件，请刷新文件列表后重试。')
+        if (method === 'files.image-open' && failure === '目标不是文件') throw new FirstPartyBridgeError('WORKSPACE_FILE_FAILED', '该路径不是可预览的图片文件，请刷新文件列表后重试。')
         if (Object.prototype.hasOwnProperty.call(fileErrors, failure)) throw new FirstPartyBridgeError('WORKSPACE_FILE_FAILED', fileErrors[failure])
         if (method === 'files.open-editor') {
           const editorNames = ['Finder', 'QSpace', 'QSpace Pro', 'VS Code', 'VS Code Insiders', 'Cursor', 'Trae', 'Zed', 'Sublime Text', 'CodeBuddy', 'Qoder', 'IntelliJ IDEA', 'IntelliJ IDEA CE', 'WebStorm', 'PyCharm', 'GoLand', 'PhpStorm', 'Rider', 'TextEdit', '资源管理器', 'CLion', '记事本']
@@ -223,7 +223,7 @@ export async function handleFirstPartyRequest(options: {
         if (method === 'files.open-editor') throw new FirstPartyBridgeError('WORKSPACE_FILE_FAILED', '编辑器打开失败，请检查应用或选择其他打开方式。')
         if (method === 'files.system-openers') throw new FirstPartyBridgeError('WORKSPACE_FILE_FAILED', '无法读取系统打开方式，请重试。')
         if (method === 'files.open-with') throw new FirstPartyBridgeError('WORKSPACE_FILE_FAILED', '无法用所选应用打开，请确认应用仍然可用。')
-        if (method === 'files.read-image') throw new FirstPartyBridgeError('WORKSPACE_FILE_FAILED', '图片读取失败，请重试。')
+        if (method === 'files.image-open') throw new FirstPartyBridgeError('WORKSPACE_FILE_FAILED', '图片读取失败，请重试。')
         if (method === 'files.media-open' || method === 'files.media-close') throw new FirstPartyBridgeError('WORKSPACE_FILE_FAILED', '媒体读取失败，请刷新文件后重试。')
         if (method === 'files.git-status' || method === 'files.git-ignored') throw new FirstPartyBridgeError('WORKSPACE_FILE_FAILED', 'Git 状态读取失败，请检查 Git 是否安装或稍后刷新重试。')
       }

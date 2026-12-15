@@ -1299,8 +1299,6 @@ describe('platform IPC registration', () => {
       await expect(registered.invoke('platform:first-party-harness', grant, 'files.list', { projectId: 'empty-project', path: '', root: '/private/injected' })).resolves.toMatchObject({ path: '', entries: [{ path: 'project.md' }] })
       await expect(registered.invoke('platform:first-party-harness', grant, 'files.search', { projectId: 'empty-project', query: 'project', root: '/private/injected' })).resolves.toMatchObject({ entries: [{ path: 'project.md' }] })
       await expect(registered.invoke('platform:first-party-harness', grant, 'files.read', { projectId: 'empty-project', path: 'project.md', root: '/private/injected' })).resolves.toEqual({ path: 'project.md', content: 'project-only fixture' })
-      await writeFile(join(root, 'image.png'), Buffer.from('project image'))
-      await expect(registered.invoke('platform:first-party-harness', grant, 'files.read-image', { projectId: 'empty-project', path: 'image.png' })).resolves.toMatchObject({ path: 'image.png', dataBase64: Buffer.from('project image').toString('base64') })
       expect(registered.database.harness.getProject).toHaveBeenCalledWith('empty-project')
       expect(registered.database.harness.getSession).not.toHaveBeenCalled()
       expect(registered.database.harness.createSession).not.toHaveBeenCalled()
@@ -1311,9 +1309,9 @@ describe('platform IPC registration', () => {
     } finally { await rm(root, { recursive: true, force: true }) }
   })
 
-  it.each(['files.list', 'files.search', 'files.git-status', 'files.git-ignored', 'files.read', 'files.read-image'])('%s checks project grants before reading and rejects all late invalidation cases', async method => {
-    const source = ['files.list', 'files.search', 'files.read', 'files.read-image'].includes(method) ? workspaceFiles : workspaceGit
-    const helper = method === 'files.read' ? 'readHarnessWorkspaceFile' : method === 'files.read-image' ? 'readHarnessWorkspaceImage' : method === 'files.list' ? 'listHarnessWorkspaceFiles' : method === 'files.search' ? 'searchHarnessWorkspaceFiles' : method === 'files.git-status' ? 'readHarnessWorkspaceGit' : 'readHarnessWorkspaceIgnored'
+  it.each(['files.list', 'files.search', 'files.git-status', 'files.git-ignored', 'files.read'])('%s checks project grants before reading and rejects all late invalidation cases', async method => {
+    const source = ['files.list', 'files.search', 'files.read'].includes(method) ? workspaceFiles : workspaceGit
+    const helper = method === 'files.read' ? 'readHarnessWorkspaceFile' : method === 'files.list' ? 'listHarnessWorkspaceFiles' : method === 'files.search' ? 'searchHarnessWorkspaceFiles' : method === 'files.git-status' ? 'readHarnessWorkspaceGit' : 'readHarnessWorkspaceIgnored'
     let finish!: (value: unknown) => void
     const read = vi.spyOn(source as typeof workspaceFiles & typeof workspaceGit, helper).mockImplementation(() => new Promise(resolve => { finish = resolve }) as never)
     try {
@@ -1322,11 +1320,11 @@ describe('platform IPC registration', () => {
         registered.database.harness.getProject.mockReturnValue({ id: 'project', directory: '/mira-project' })
         const isDestroyed = vi.fn(() => false); Object.assign(registered.sender, { isDestroyed })
         const grant = registered.invoke('platform:create-first-party-grant', 'mira-harness')
-        const params = { projectId: 'project', path: method === 'files.read' || method === 'files.read-image' ? 'file.md' : '', query: 'notes', paths: ['build'], root: '/private/injected' }
+        const params = { projectId: 'project', path: method === 'files.read' ? 'file.md' : '', query: 'notes', paths: ['build'], root: '/private/injected' }
         expect(() => registered.invokeAs(2, 'platform:first-party-harness', grant, method, params)).toThrow('授权无效')
         expect(() => registered.invokeFromSubframe('platform:first-party-harness', grant, method, params)).toThrow('宿主主页面')
         const request = registered.invoke('platform:first-party-harness', grant, method, params)
-        expect(read).toHaveBeenLastCalledWith('/mira-project', ...(method === 'files.read' || method === 'files.read-image' ? ['file.md'] : method === 'files.list' ? [''] : method === 'files.search' ? ['notes', false, expect.any(Function)] : method === 'files.git-ignored' ? [['build']] : []))
+        expect(read).toHaveBeenLastCalledWith('/mira-project', ...(method === 'files.read' ? ['file.md'] : method === 'files.list' ? [''] : method === 'files.search' ? ['notes', false, expect.any(Function)] : method === 'files.git-ignored' ? [['build']] : []))
         if (invalidation === 'revoked-grant') registered.invoke('platform:revoke-first-party-grant', grant)
         else if (invalidation === 'changed-project-directory') registered.database.harness.getProject.mockReturnValue({ id: 'project', directory: '/different-project' })
         else if (invalidation === 'deleted-project') registered.database.harness.getProject.mockImplementation(() => { throw new Error('未找到项目') })
@@ -1460,30 +1458,42 @@ describe('platform IPC registration', () => {
     } finally { read.mockRestore() }
   })
 
-  it('requires an owner workbench grant and resolves image roots from the active session on every read', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'mira-platform-image-'))
-    const other = await mkdtemp(join(tmpdir(), 'mira-platform-image-'))
+  it('serves scoped workspace images through streaming URLs and resolves roots from the active session', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mira-platform-image-')), other = await mkdtemp(join(tmpdir(), 'mira-platform-image-'))
+    const workspaceMedia = new MiraWorkspaceMedia()
+    const server = new LocalMicroAppServer({ mediaHandler: (path, request, response) => { void workspaceMedia.handle(path, request, response) } })
     try {
       await writeFile(join(root, 'image.png'), 'first image')
       await writeFile(join(other, 'image.png'), 'second image')
-      const registered = register({ harnessRuntime: {} as PlatformIpcDependencies['harnessRuntime'] })
+      await server.start([])
+      const registered = register({ harnessRuntime: {} as PlatformIpcDependencies['harnessRuntime'], workspaceMedia, localMicroAppServer: server })
       registered.database.harness.getProject.mockReturnValue({ id: 'project', directory: root })
       const grant = registered.invoke('platform:create-first-party-grant', 'mira-harness')
-      expect(() => registered.invokeAs(2, 'platform:first-party-harness', grant, 'files.read-image', { sessionId: 's', path: 'image.png' })).toThrow('授权无效')
-      expect(() => registered.invokeFromSubframe('platform:first-party-harness', grant, 'files.read-image', { sessionId: 's', path: 'image.png' })).toThrow('宿主主页面')
+      expect(() => registered.invokeAs(2, 'platform:first-party-harness', grant, 'files.image-open', { sessionId: 's', path: 'image.png' })).toThrow('授权无效')
+      expect(() => registered.invokeFromSubframe('platform:first-party-harness', grant, 'files.image-open', { sessionId: 's', path: 'image.png' })).toThrow('宿主主页面')
       const params = { sessionId: 's', path: 'image.png', workspacePath: other, mediaType: 'text/html', maxBytes: 99999999 }
-      await expect(registered.invoke('platform:first-party-harness', grant, 'files.read-image', params)).resolves.toEqual({ path: 'image.png', mediaType: 'image/png', dataBase64: Buffer.from('first image').toString('base64'), byteLength: 11 })
+      const first = await registered.invoke('platform:first-party-harness', grant, 'files.image-open', params) as { id: string; url: string; thumbnailUrl: string; previewUrl: string; mediaType: string; byteLength: number; dataBase64?: string }
+      expect(first).toMatchObject({ path: 'image.png', mediaType: 'image/png', byteLength: 11 })
+      expect(first).not.toHaveProperty('dataBase64')
+      expect(first.thumbnailUrl).toBe(`${first.url}/thumbnail`)
+      expect(first.previewUrl).toBe(`${first.url}/preview`)
+      expect((await fetch(first.url)).status).toBe(200)
+      expect((await fetch(first.thumbnailUrl)).status).toBe(422)
       registered.database.harness.getProject.mockReturnValue({ id: 'project', directory: other })
-      await expect(registered.invoke('platform:first-party-harness', grant, 'files.read-image', params)).resolves.toMatchObject({ dataBase64: Buffer.from('second image').toString('base64') })
+      const second = await registered.invoke('platform:first-party-harness', grant, 'files.image-open', { projectId: 'project', path: 'image.png' }) as { id: string; byteLength: number }
+      expect(second.id).not.toBe(first.id); expect(second.byteLength).toBe(12)
       registered.database.harness.getSession.mockReturnValue({ id: 's', projectId: undefined, workingDirectory: root } as never)
-      await expect(registered.invoke('platform:first-party-harness', grant, 'files.read-image', params)).resolves.toMatchObject({ dataBase64: Buffer.from('first image').toString('base64') })
+      const sessionImage = await registered.invoke('platform:first-party-harness', grant, 'files.image-open', { sessionId: 's', path: 'image.png' }) as { byteLength: number }
+      expect(sessionImage.byteLength).toBe(11)
       registered.database.harness.getSession.mockReturnValue({ id: 's', projectId: undefined, workingDirectory: undefined } as never)
-      expect(() => registered.invoke('platform:first-party-harness', grant, 'files.read-image', params)).toThrow('没有可用工作目录')
+      expect(() => registered.invoke('platform:first-party-harness', grant, 'files.image-open', params)).toThrow('没有可用工作目录')
       registered.database.harness.getSession.mockImplementation(() => { throw new Error('会话不存在') })
-      expect(() => registered.invoke('platform:first-party-harness', grant, 'files.read-image', params)).toThrow('会话不存在')
+      expect(() => registered.invoke('platform:first-party-harness', grant, 'files.image-open', params)).toThrow('会话不存在')
       registered.invoke('platform:revoke-first-party-grant', grant)
-      expect(() => registered.invoke('platform:first-party-harness', grant, 'files.read-image', params)).toThrow('授权无效')
+      expect(() => registered.invoke('platform:first-party-harness', grant, 'files.image-open', params)).toThrow('授权无效')
+      expect((await fetch(first.url, { method: 'HEAD' })).status).toBe(404)
     } finally {
+      workspaceMedia.closeAll(); await server.stop()
       await Promise.all([root, other].map(directory => rm(directory, { recursive: true, force: true })))
     }
   })

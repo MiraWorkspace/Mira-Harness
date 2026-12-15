@@ -1,4 +1,7 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
+import { miraToolRelativePath } from '../../lib/mira-workspace-path'
+
+export { miraToolRelativePath }
 
 export class MiraConversationDetailMemory {
   private sessions = new Map<string, Set<string>>()
@@ -21,30 +24,6 @@ const DetailContext = createContext<{ memory: MiraConversationDetailMemory; scop
 export function MiraConversationDetails({ memory, scope, directory, children }: { memory: MiraConversationDetailMemory; scope: string; directory?: string; children: ReactNode }) {
   const value = useMemo(() => ({ memory, scope, directory }), [memory, scope, directory])
   return <DetailContext.Provider value={value}>{children}</DetailContext.Provider>
-}
-
-/** Display conversion only; the host still resolves symlinks and authorizes the read. */
-export function miraToolRelativePath(target: string | undefined, directory?: string) {
-  if (!target || target.includes('\0')) return undefined
-  const windows = Boolean(directory && (/^[a-z]:[\\/]/i.test(directory) || directory.startsWith('\\\\')))
-  if (!windows && target.includes('\\')) return undefined
-  let path = windows ? target.replace(/\\/g, '/') : target
-  const absolute = path.startsWith('/') || /^[a-z]:/i.test(path)
-  if (absolute) {
-    if (!directory) return undefined
-    const root = (windows ? directory.replace(/\\/g, '/') : directory).replace(/\/+$/, '') + '/'
-    const matches = windows ? path.toLowerCase().startsWith(root.toLowerCase()) : path.startsWith(root)
-    if (!matches) return undefined
-    path = path.slice(root.length)
-  }
-  const segments: string[] = []
-  for (const segment of path.split('/')) {
-    if (!segment || segment === '.') continue
-    if (segment === '..') { if (!segments.length) return undefined; segments.pop() }
-    else if (segment.includes(':')) return undefined
-    else segments.push(segment)
-  }
-  return segments.length ? segments.join('/') : undefined
 }
 
 export function useMiraToolFilePath(target: string | undefined) {

@@ -1,6 +1,7 @@
 import type { HarnessProjectUpdateInput } from '../../../../src/config/harness'
 import type { MiraGitSnapshot, MiraGitAction, MiraGitGraph, MiraGitActionResult } from '../../../../src/config/miraGit'
-import type { HarnessEvent, HarnessFileReference, HarnessHistoryPage, HarnessHistoryQuery, HarnessPermissionRequest, HarnessProject, HarnessSession, HarnessSessionOrderScope, HarnessSessionSummary, HarnessUserAnswer, HarnessWorkspaceFileEntry, HarnessWorkspaceFileSearchResult, HarnessWorkspaceGitSnapshot, HarnessWorkspaceImagePreview, ModelProviderSummary, ModelSelection, PermissionMode } from '../../../../src/config/harness'
+import type { HarnessEvent, HarnessFileReference, HarnessHistoryPage, HarnessHistoryQuery, HarnessPermissionRequest, HarnessProject, HarnessSession, HarnessSessionOrderScope, HarnessSessionSummary, HarnessUserAnswer, HarnessWorkspaceFileEntry, HarnessWorkspaceFileSearchResult, HarnessWorkspaceGitSnapshot, ModelProviderSummary, ModelSelection, PermissionMode } from '../../../../src/config/harness'
+import type { MiraImagePreview } from '../../../../src/config/miraImage'
 import type { MiraMediaPreview } from '../../../../src/config/miraMedia'
 import type { MiraHistoryEditBlocked, MiraHistoryEditWorkspace } from '../../../../src/config/miraFileRewind'
 import type { PilotBrowserEvent, PilotHost } from '../state/pilot-state'
@@ -260,10 +261,10 @@ export class FirstPartyHarnessHost implements PilotHost {
   openProjectFileInEditor = (projectId: string, path: string, editorId: string, rootPath?: string) => this.call<void>('files.open-editor', { projectId, ...(rootPath ? { rootPath } : {}), path, editorId })
   openFileInEditor = (sessionId: string, path: string, editorId: string) => this.call<void>('files.open-editor', { sessionId, path, editorId })
   readFile = (sessionId: string, path: string) => this.call<{ path: string; content: string }>('files.read', { sessionId, path })
-  readImage = (sessionId: string, path: string) => this.call<HarnessWorkspaceImagePreview>('files.read-image', { sessionId, path })
+  openImage = (sessionId: string, path: string) => this.call<MiraImagePreview>('files.image-open', { sessionId, path })
   openMedia = (sessionId: string, path: string) => this.call<MiraMediaPreview>('files.media-open', { sessionId, path })
   readProjectFile = (projectId: string, path: string, rootPath?: string) => this.call<{ path: string; content: string }>('files.read', { projectId, ...(rootPath ? { rootPath } : {}), path })
-  readProjectImage = (projectId: string, path: string, rootPath?: string) => this.call<HarnessWorkspaceImagePreview>('files.read-image', { projectId, ...(rootPath ? { rootPath } : {}), path })
+  openProjectImage = (projectId: string, path: string, rootPath?: string) => this.call<MiraImagePreview>('files.image-open', { projectId, ...(rootPath ? { rootPath } : {}), path })
   openProjectMedia = (projectId: string, path: string, rootPath?: string) => this.call<MiraMediaPreview>('files.media-open', { projectId, ...(rootPath ? { rootPath } : {}), path })
   closeMedia = (id: string) => this.call<void>('files.media-close', { id })
   openTerminal = (sessionId: string) => this.call<{ terminalId: string; sessionId: string; cwd: string; shell?: string }>('terminal.open', { sessionId })

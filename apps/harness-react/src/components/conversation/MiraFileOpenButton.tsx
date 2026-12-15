@@ -21,8 +21,8 @@ export function MiraFileOpenButton({ path, directory, controller, sessionId, act
     catch { if (current.current === owner && version.current === request) setError('无法读取打开方式，请重试') }
     finally { if (current.current === owner && version.current === request) setLoading(false) }
   }
-  async function action(run: () => Promise<unknown>) {
-    if (busy || !active || sessionId && controller && controller.getSnapshot().session?.id !== sessionId) return
+  async function action(run: () => Promise<unknown>, guardSession = true) {
+    if (busy || !active || guardSession && sessionId && controller && controller.getSnapshot().session?.id !== sessionId) return
     const request = ++version.current
     setBusy(true); setError('')
     try { await run() } catch (cause) { if (current.current === owner && version.current === request) setError(cause instanceof Error ? cause.message : '操作失败，请重试') }
@@ -30,7 +30,7 @@ export function MiraFileOpenButton({ path, directory, controller, sessionId, act
   }
   return <div className="mira-file-open-actions">
     <div className="mira-file-open-button">
-      <button type="button" disabled={!active || busy} aria-label={`打开 ${path.split('/').pop()}`} onClick={() => onOpen(path)}>打开</button>
+      <button type="button" disabled={!active || busy} aria-label={`打开 ${path.split('/').pop()}`} onClick={() => void action(async () => { onOpen(path) }, false)}>打开</button>
       {onDesktopOnly ? <button type="button" aria-label="打开方式" onClick={onDesktopOnly}><ChevronDown size={13} /></button> : <DropdownMenu.Root onOpenChange={open => { if (open) void load() }}><DropdownMenu.Trigger disabled={!active || busy} aria-label={`${path.split('/').pop()} 的打开方式`}><ChevronDown size={13} /></DropdownMenu.Trigger>
         <DropdownMenu.Portal container={typeof document === 'undefined' ? undefined : document.getElementById('root')}><DropdownMenu.Content className="mira-session-menu mira-editor-menu" align="end" sideOffset={5}>
           {loading && <DropdownMenu.Label className="mira-session-menu__label">正在检测应用…</DropdownMenu.Label>}

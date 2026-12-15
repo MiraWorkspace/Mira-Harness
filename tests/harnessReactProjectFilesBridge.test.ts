@@ -92,7 +92,7 @@ describe('project-root read-only file contracts', () => {
     for (const path of ['../secret', '/absolute', 'C:/secret', 'src\\secret', '\0']) expect(() => parseFirstPartyHarnessCall('files.list', { projectId: 'p', path })).toThrow()
     expect(() => parseFirstPartyHarnessCall('files.search', { projectId: 'p', query: 'x'.repeat(257) })).toThrow()
     expect(() => parseFirstPartyHarnessCall('files.git-ignored', { projectId: 'p', paths: ['../secret'] })).toThrow()
-    for (const method of ['files.read', 'files.read-image', 'files.open-editor', 'files.watch', 'files.unwatch']) expect(() => parseFirstPartyHarnessCall(method, { projectId: 'p', path: 'README.md', paths: [''], editorId: 'mira-vscode', watchId: 'w' })).toThrow()
+    for (const method of ['files.read', 'files.open-editor', 'files.watch', 'files.unwatch']) expect(() => parseFirstPartyHarnessCall(method, { projectId: 'p', path: 'README.md', paths: [''], editorId: 'mira-vscode', watchId: 'w' })).toThrow()
   })
 
   it('sends project-only requests without borrowing or creating a session', async () => {

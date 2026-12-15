@@ -293,12 +293,12 @@ describe('React Harness prepare-leave handshake', () => {
   })
   it('reads a bitmap through a session-scoped image method without renderer MIME or size controls', async () => {
     const { host, port, receive } = fixture()
-    const reading = host.readImage('session-a', 'assets/mira@2x.png')
-    expect(port.postMessage).toHaveBeenLastCalledWith({ type: 'mira:request', id: '1', method: 'harness.files.read-image', params: { sessionId: 'session-a', path: 'assets/mira@2x.png' } })
-    const value = { path: 'assets/mira@2x.png', mediaType: 'image/png', dataBase64: 'aW1hZ2U=', byteLength: 5 }
+    const reading = host.openImage('session-a', 'assets/mira@2x.png')
+    expect(port.postMessage).toHaveBeenLastCalledWith({ type: 'mira:request', id: '1', method: 'harness.files.image-open', params: { sessionId: 'session-a', path: 'assets/mira@2x.png' } })
+    const value = { id: 'a'.repeat(64), path: 'assets/mira@2x.png', mediaType: 'image/png', byteLength: 5, url: `http://127.0.0.1:2345/mira-media/${'a'.repeat(64)}`, thumbnailUrl: `http://127.0.0.1:2345/mira-media/${'a'.repeat(64)}/thumbnail`, previewUrl: `http://127.0.0.1:2345/mira-media/${'a'.repeat(64)}/preview` }
     receive({ type: 'mira:response', id: '1', ok: true, value })
     await expect(reading).resolves.toEqual(value)
-    const failure = host.readImage('session-a', 'assets/missing.png')
+    const failure = host.openImage('session-a', 'assets/missing.png')
     receive({ type: 'mira:response', id: '2', ok: false, error: { message: '文件或目录不存在' } })
     await expect(failure).rejects.toThrow('文件或目录不存在')
     host.close()
@@ -509,7 +509,7 @@ it('requests the shared About window through the host port without navigation', 
 
 
 it.each([
-  ['readProjectFile', 'files.read'], ['readProjectImage', 'files.read-image'], ['openProjectMedia', 'files.media-open'],
+  ['readProjectFile', 'files.read'], ['openProjectImage', 'files.image-open'], ['openProjectMedia', 'files.media-open'],
 ] as const)('requests %s with the captured project instead of a current task', async (action, method) => {
   const { host, port, receive } = fixture()
   const pending = host[action]('project-a', 'file.md')

@@ -33,11 +33,13 @@ describe('authoritative command stages', () => {
     const markup = html(tools)
     expect(markup).toContain('1 次读取、已查看 2 张图片')
     expect(markup).not.toContain('3 次读取')
-    const readImageFor = vi.fn(async (_sessionId: string, path: string) => ({ path, mediaType: 'image/png', dataBase64: 'aW1hZ2U=', byteLength: 5 }))
-    const context = { controller: { readImageFor }, sessionId: 'session', active: true } as unknown as React.ContextType<typeof MiraConversationContext>
+    const id = 'a'.repeat(64)
+    const preview = { id, path: 'assets/a.png', mediaType: 'image/png', byteLength: 5, url: `http://127.0.0.1:2345/mira-media/${id}`, thumbnailUrl: `http://127.0.0.1:2345/mira-media/${id}/thumbnail`, previewUrl: `http://127.0.0.1:2345/mira-media/${id}/preview` }
+    const openImageFor = vi.fn(async (_sessionId: string, path: string) => ({ ...preview, path }))
+    const context = { controller: { openImageFor, closeMedia: vi.fn(async () => undefined) }, sessionId: 'session', active: true } as unknown as React.ContextType<typeof MiraConversationContext>
     const container = document.createElement('div'); document.body.append(container); root = createRoot(container)
     await act(async () => root!.render(<MiraConversationContext.Provider value={context}><MiraConversationDetails memory={new MiraConversationDetailMemory()} scope="session" directory="/workspace"><AssistantMessageParts message={message(tools.map(part))} toolsById={new Map(tools.map(tool => [tool.id, tool]))} /></MiraConversationDetails></MiraConversationContext.Provider>))
-    expect(readImageFor).not.toHaveBeenCalled()
+    expect(openImageFor).not.toHaveBeenCalled()
     expect(container.textContent).toContain('已查看 2 张图片')
     await act(async () => container.querySelector<HTMLElement>('[aria-label="展开查阅过程"]')!.click())
     expect(container.textContent).toContain('查看图片')
@@ -45,20 +47,21 @@ describe('authoritative command stages', () => {
     const toggles = container.querySelectorAll<HTMLElement>('[aria-label="查看查看图片调用记录"]')
     expect(toggles).toHaveLength(2)
     await act(async () => toggles[0]!.click())
-    expect(readImageFor).toHaveBeenCalledExactlyOnceWith('session', 'assets/a.png')
-    expect(container.querySelector<HTMLImageElement>('.mira-tool-image img')?.src).toContain('aW1hZ2U=')
+    expect(openImageFor).toHaveBeenCalledExactlyOnceWith('session', 'assets/a.png')
+    expect(container.querySelector<HTMLImageElement>('.mira-tool-image img')?.src).toBe(preview.thumbnailUrl)
+    await act(async () => container.querySelector('.mira-tool-image img')!.dispatchEvent(new Event('load')))
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="预览生成的图片"]')!.click())
     expect(document.querySelector('[role="dialog"]')).not.toBeNull()
   })
 
   it('degrades an external picture record to a note instead of requesting workspace bytes', async () => {
     const tool: ToolCallRecord = { id: 'external', tool: 'read', runId: 'run', target: '/outside/photo.png', status: 'ok', createdAt: 1, imageRef: { path: '/outside/photo.png', mediaType: 'image/png' } }
-    const readImageFor = vi.fn()
-    const context = { controller: { readImageFor }, sessionId: 'session', active: true } as unknown as React.ContextType<typeof MiraConversationContext>
+    const openImageFor = vi.fn()
+    const context = { controller: { openImageFor }, sessionId: 'session', active: true } as unknown as React.ContextType<typeof MiraConversationContext>
     const container = document.createElement('div'); document.body.append(container); root = createRoot(container)
     await act(async () => root!.render(<MiraConversationContext.Provider value={context}><MiraConversationDetails memory={new MiraConversationDetailMemory()} scope="session" directory="/workspace"><AssistantMessageParts message={message([part(tool)])} toolsById={new Map([[tool.id, tool]])} /></MiraConversationDetails></MiraConversationContext.Provider>))
     await act(async () => container.querySelector<HTMLElement>('[aria-label="查看查看图片调用记录"]')!.click())
-    expect(readImageFor).not.toHaveBeenCalled()
+    expect(openImageFor).not.toHaveBeenCalled()
     expect(container.textContent).toContain('外部图片，已通过工具查看')
   })
 

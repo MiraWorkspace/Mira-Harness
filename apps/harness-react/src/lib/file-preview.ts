@@ -1,20 +1,12 @@
-import type { HarnessWorkspaceImagePreview } from '../../../../src/config/harness'
 import { miraMediaFormat } from '../../../../src/config/miraMedia'
-
-const bitmapExtensions = new Set(['apng', 'avif', 'bmp', 'gif', 'ico', 'jpeg', 'jpg', 'png', 'webp'])
-const bitmapMediaTypes = new Set(['image/apng', 'image/avif', 'image/bmp', 'image/gif', 'image/x-icon', 'image/vnd.microsoft.icon', 'image/jpeg', 'image/png', 'image/webp'])
+import { miraImageMediaType } from '../../../../src/config/miraImage'
 
 export function filePreviewKind(path: string): 'text' | 'bitmap' | 'svg' | 'media' | 'pdf' | 'office' {
   const format = miraMediaFormat(path)
   if (format) return ['word', 'sheet', 'presentation'].includes(format.kind) ? 'office' : format.kind === 'pdf' ? 'pdf' : 'media'
   const name = path.split('/').pop()!
   const extension = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : ''
-  return extension === 'svg' ? 'svg' : bitmapExtensions.has(extension) ? 'bitmap' : 'text'
-}
-
-export function filePreviewImageSource(image: HarnessWorkspaceImagePreview) {
-  if (!bitmapMediaTypes.has(image.mediaType)) throw new Error('图片格式不受支持，请在外部编辑器中打开。')
-  return `data:${image.mediaType};base64,${image.dataBase64}`
+  return extension === 'svg' ? 'svg' : miraImageMediaType(path) ? 'bitmap' : 'text'
 }
 
 const fileLanguages: Record<string, string> = {
@@ -49,13 +41,12 @@ export function filePreviewKey({ sessionId, path, directory }: FilePreviewIdenti
 }
 
 export type FilePreviewSnapshot = FilePreviewIdentity & (
-  { status: 'loading' } | { status: 'ready'; content: string } | { status: 'image'; image: HarnessWorkspaceImagePreview } | { status: 'error'; error: string }
+  { status: 'loading' } | { status: 'ready'; content: string } | { status: 'error'; error: string }
 )
 
 type PreviewFileReader = (sessionId: string, path: string) => Promise<{ path: string; content: string }>
-type PreviewImageReader = (sessionId: string, path: string) => Promise<HarnessWorkspaceImagePreview>
 
-function startPreviewRead<T extends { path: string }>(readFile: (sessionId: string, path: string) => Promise<T>, toSnapshot: (result: T) => { status: 'ready'; content: string } | { status: 'image'; image: HarnessWorkspaceImagePreview }, identity: FilePreviewIdentity, onChange: (snapshot: FilePreviewSnapshot) => void) {
+function startPreviewRead<T extends { path: string }>(readFile: (sessionId: string, path: string) => Promise<T>, toSnapshot: (result: T) => { status: 'ready'; content: string }, identity: FilePreviewIdentity, onChange: (snapshot: FilePreviewSnapshot) => void) {
   let disposed = false
   onChange({ ...identity, status: 'loading' })
   const failed = (error: unknown) => {
@@ -89,17 +80,14 @@ function createPreviewReader(startRead: (onChange: (snapshot: FilePreviewSnapsho
         return
       }
       if (refreshVersion === refresh && watchVersion === watchRefresh) return
-      // Directory invalidations can be unrelated to this file. Keep its preview
-      // mounted while checking, and publish only changed content or a read error.
-      const background = refreshVersion === refresh && (current?.status === 'ready' || current?.status === 'image')
+      const background = refreshVersion === refresh && current?.status === 'ready'
       disposeRead?.()
       refreshVersion = refresh
       watchVersion = watchRefresh
       disposeRead = startRead(snapshot => {
         pending = snapshot.status === 'loading'
         if (background && (pending
-          || (snapshot.status === 'ready' && current?.status === 'ready' && snapshot.content === current.content)
-          || (snapshot.status === 'image' && current?.status === 'image' && snapshot.image.mediaType === current.image.mediaType && snapshot.image.dataBase64 === current.image.dataBase64))) return
+          || (snapshot.status === 'ready' && current?.status === 'ready' && snapshot.content === current.content))) return
         current = snapshot
         onChange(snapshot)
       })
@@ -116,11 +104,4 @@ function createPreviewReader(startRead: (onChange: (snapshot: FilePreviewSnapsho
 
 export function createFilePreviewReader(readFile: PreviewFileReader, identity: FilePreviewIdentity, onChange: (snapshot: FilePreviewSnapshot) => void) {
   return createPreviewReader(callback => startFilePreviewRead(readFile, identity.sessionId, identity.path, callback, identity.directory), onChange)
-}
-
-export function createFileImagePreviewReader(readImage: PreviewImageReader, identity: FilePreviewIdentity, onChange: (snapshot: FilePreviewSnapshot) => void) {
-  return createPreviewReader(callback => startPreviewRead(readImage, image => {
-    if (!bitmapMediaTypes.has(image.mediaType)) throw new Error('图片格式不受支持，请在外部编辑器中打开。')
-    return { status: 'image', image }
-  }, identity, callback), onChange)
 }

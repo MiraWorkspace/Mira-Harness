@@ -375,6 +375,7 @@ export class PlatformDatabase {
   }
 
   close() {
+    this.harness.close()
     this.database.close()
   }
 

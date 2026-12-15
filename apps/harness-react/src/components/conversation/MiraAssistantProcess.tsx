@@ -16,9 +16,11 @@ export function MiraAssistantProcess(props: ComponentProps<typeof AssistantMessa
   const { work, reply, waiting, needsAttention } = miraAssistantProcess(message, toolsById)
   const imageTools = work.flatMap(part => part.type === 'tool' ? [toolsById.get(part.toolCallId)] : []).filter((tool): tool is ToolCallRecord => Boolean(tool && tool.tool === 'generate_image' && (!message.runId || !tool.runId || tool.runId === message.runId) && tool.status === 'ok'))
   const conversation = useContext(MiraConversationContext)
-  const imagePaths = imageTools.length && !streaming ? messageImageFiles(reply.map(part => part.type === 'text' ? part.text : '').join('\n'), conversation.session?.workingDirectory) : []
+  const directory = conversation.session?.workingDirectory
+  const imagePaths = imageTools.length && !streaming ? messageImageFiles(reply.map(part => part.type === 'text' ? part.text : '').join('\n'), directory) : []
   const [decoded, setDecoded] = useState<{ messageId: string; paths: string[] }>({ messageId: message.id, paths: [] })
   const hiddenImagePaths = decoded.messageId === message.id ? decoded.paths : []
+  const showFinalImages = !streaming && reply.length > 0 && imageTools.length > 0
   const [savedOpen, saveOpen] = useMiraConversationDetail(JSON.stringify(['process', rendererId]))
   const mustShow = Boolean(streaming || !reply.length || permission || needsAttention || message.interrupted || message.run?.status === 'failed' || message.run?.status === 'stopped')
   const open = mustShow || savedOpen
@@ -61,7 +63,7 @@ export function MiraAssistantProcess(props: ComponentProps<typeof AssistantMessa
         <span role={streaming ? 'status' : undefined}>{label}</span>{elapsed}
         {!mustShow && <ChevronRight size={14} className="mira-process-chevron" aria-hidden="true" />}
       </button></Collapsible.Trigger>{props.onOpenProgress && <button type="button" className="mira-message-action" aria-label="查看调用轨迹" title="查看调用轨迹" onClick={props.onOpenProgress}><ArrowUpRight size={14} aria-hidden="true" /></button>}</div>
-      {open && <Collapsible.Content className="mira-assistant-process-content"><AssistantMessageParts {...props} message={{ ...message, parts: work }} /></Collapsible.Content>}
+      {open && <Collapsible.Content className="mira-assistant-process-content"><AssistantMessageParts {...props} message={{ ...message, parts: work }} hideCompletedImages={showFinalImages} /></Collapsible.Content>}
     </Collapsible.Root>}
     {!work.length && (streaming || message.run || message.interrupted) && <div className="mira-turn-status" role="status">
       {approval && <CircleAlert size={14} aria-hidden="true" />}
@@ -69,22 +71,11 @@ export function MiraAssistantProcess(props: ComponentProps<typeof AssistantMessa
       {props.onOpenProgress && <button type="button" className="mira-message-action" aria-label="查看调用轨迹" onClick={props.onOpenProgress}><ArrowUpRight size={14} aria-hidden="true" /></button>}
     </div>}
     {reply.length > 0 && <AssistantMessageParts {...props} message={{ ...message, parts: reply }} hiddenImagePaths={hiddenImagePaths} />}
-    {!streaming && reply.length > 0 && imageTools.length > 0 && (imagePaths.length ? imagePaths.map(path => <FinalImage key={path} path={path} onDecode={ok => setDecoded(previous => { const paths = previous.messageId === message.id ? previous.paths : []; return { messageId: message.id, paths: ok ? [...new Set([...paths, path])] : paths.filter(item => item !== path) } })} />) : imageTools.filter(tool => tool.image).map(tool => <ImageToolPreview key={tool.id} image={tool.image!} />))}
+    {showFinalImages && (imagePaths.length ? imagePaths.map(path => <FinalImage key={path} path={path} onDecode={ok => setDecoded(previous => { const paths = previous.messageId === message.id ? previous.paths : []; return { messageId: message.id, paths: ok ? [...new Set([...paths, path])] : paths.filter(item => item !== path) } })} />) : imageTools.filter(tool => tool.image).map(tool => <ImageToolPreview key={tool.id} image={tool.image!} />))}
     {message.run?.error && <p className="mira-tool-error" role="alert">{message.run.error}</p>}
   </div>
 }
 
 function FinalImage({ path, onDecode }: { path: string; onDecode: (ok: boolean) => void }) {
-  const { controller, sessionId, active } = useContext(MiraConversationContext)
-  const [result, setResult] = useState<{ path: string; image?: NonNullable<ToolCallRecord['image']>; error?: string }>()
-  useEffect(() => {
-    if (!sessionId || !active) return
-    let current = true
-    setResult(undefined)
-    void controller.readImageFor(sessionId, path).then(image => { if (current) setResult({ path, image: { content: image.dataBase64, mediaType: image.mediaType, path } }) }).catch(() => { if (current) setResult({ path, error: '图片预览加载失败，可通过文件链接打开。' }) })
-    return () => { current = false }
-  }, [controller, sessionId, active, path])
-  if (!result || result.path !== path) return <GeneratedImageLoading processing />
-  if (result.error) return <p className="mira-tool-error" role="alert">{result.error}</p>
-  return <ImageToolPreview image={result.image!} onLoad={() => onDecode(true)} onError={() => onDecode(false)} />
+  return <ImageToolPreview image={{ path }} loading={<GeneratedImageLoading processing />} onLoad={() => onDecode(true)} onError={() => onDecode(false)} />
 }

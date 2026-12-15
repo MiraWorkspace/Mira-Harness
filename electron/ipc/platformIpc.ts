@@ -18,7 +18,7 @@ import { FirstPartyGrantStore } from '../security/firstPartyGrant'
 import { parseFirstPartyHarnessCall, type HarnessAttachmentSaveResult } from '../../src/platform/firstPartyHarness'
 import type { HarnessRuntime } from '../services/harnessRuntime'
 import { removeHarnessProject } from './harnessProjectIpc'
-import { listHarnessWorkspaceFiles, resolveHarnessWorkspacePath, readHarnessWorkspaceFile, readHarnessWorkspaceImage, searchHarnessWorkspaceFiles } from '../services/harnessWorkspaceFiles'
+import { listHarnessWorkspaceFiles, resolveHarnessWorkspacePath, readHarnessWorkspaceFile, searchHarnessWorkspaceFiles } from '../services/harnessWorkspaceFiles'
 import type { HarnessTerminalSessions } from '../services/harnessTerminalSessions'
 import type { HarnessWorkspaceWatch } from '../services/harnessWorkspaceWatch'
 import { getInstalledHarnessEditors, openHarnessWorkspaceInEditor } from '../services/harnessWorkspaceEditors'
@@ -752,14 +752,28 @@ export function registerPlatformIpcHandlers({ computerSettings, remoteControl, d
           catch (error) { workspaceMedia.release(preview.id, { grantId, webContentsId: event.sender.id }); throw error }
         })
       }
+      case 'files.image-open': {
+        if (!workspaceMedia) throw new Error('媒体预览服务不可用')
+        const workspace = fileWorkspace(call)
+        const authorize = () => assertFileWorkspace(call, workspace)
+        return workspaceMedia.openImage(workspace.directory, call.path, { grantId, webContentsId: event.sender.id }, authorize).then(preview => {
+          try {
+            authorize()
+            return {
+              ...preview,
+              url: localMicroAppServer.getMediaUrl(preview.id),
+              thumbnailUrl: localMicroAppServer.getMediaUrl(preview.id, 'thumbnail'),
+              previewUrl: localMicroAppServer.getMediaUrl(preview.id, 'preview'),
+            }
+          } catch (error) { workspaceMedia.release(preview.id, { grantId, webContentsId: event.sender.id }); throw error }
+        })
+      }
       case 'files.media-close':
         workspaceMedia?.release(call.id, { grantId, webContentsId: event.sender.id })
         return
-      case 'files.read':
-      case 'files.read-image': {
+      case 'files.read': {
         const workspace = fileWorkspace(call)
-        const reading = call.method === 'files.read-image' ? readHarnessWorkspaceImage(workspace.directory, call.path) : readHarnessWorkspaceFile(workspace.directory, call.path)
-        return reading.then(result => { assertFileWorkspace(call, workspace); return result })
+        return readHarnessWorkspaceFile(workspace.directory, call.path).then(result => { assertFileWorkspace(call, workspace); return result })
       }
       case 'files.watch': {
         if (!workspaceWatch) throw new Error('文件变化监听不可用，请使用手动刷新。')

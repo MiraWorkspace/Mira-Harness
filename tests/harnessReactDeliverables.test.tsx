@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, it, vi } from 'vitest'
 import { miraDeliverablePaths } from '../apps/harness-react/src/lib/mira-deliverable-files'
 import { MiraDeliverableFiles } from '../apps/harness-react/src/components/conversation/MiraDeliverableFiles'
+import { MiraFileOpenButton } from '../apps/harness-react/src/components/conversation/MiraFileOpenButton'
 import { miraReplyChangedFiles } from '../apps/harness-react/src/lib/mira-reply-changes'
 import { FileChangesCard } from '../apps/harness-react/src/components/conversation/message-parts'
 import type { HarnessFileChange } from '../src/config/harness'
@@ -59,6 +60,42 @@ it('uses the last host net snapshot, excludes restored files, and never sums rep
   changes[1] = {...changes[1], summary:{key:'a',path:'a.py',tool:'edit',writes:2,added:2,removed:0,diff:'@@ -0,0 +1,2 @@\n+one\n+final'}} as any
   expect(miraReplyChangedFiles(changes)).toMatchObject([{path:'a.py',added:2,removed:0}])
   expect(miraReplyChangedFiles([{...changes[1],summary:{key:'a',path:'a.py',tool:'edit',writes:2,unchanged:true,added:0,removed:0}}])).toEqual([])
+})
+it('normalizes absolute reply changes against the workspace for preview and external open', () => {
+  const changes = [
+    { toolCallId: '1', tool: 'write' as const, path: '/project/src/lib/dom.ts', summary: { key: 'dom', path: 'src/lib/dom.ts', tool: 'write' as const, writes: 1, added: 108, removed: 0 } },
+    { toolCallId: '2', tool: 'edit' as const, path: 'src/lib/dom.ts', summary: { key: 'dom', path: 'src/lib/dom.ts', tool: 'edit' as const, writes: 2, added: 111, removed: 1 } },
+    { toolCallId: '3', tool: 'write' as const, path: '/other/src/outside.ts' },
+    { toolCallId: '4', tool: 'write' as const, path: '/project/src/legacy.ts', diff: '@@ -0,0 +1 @@\n+legacy' },
+  ]
+  expect(miraReplyChangedFiles(changes, '/project')).toMatchObject([
+    { path: 'src/lib/dom.ts', writes: 2, added: 111, removed: 1 },
+    { path: '/other/src/outside.ts' },
+    { path: 'src/legacy.ts', added: 1, removed: 0 },
+  ])
+})
+it('opens a reply change through the workspace-relative path instead of the recorded absolute path', async () => {
+  const container = document.createElement('div'); document.body.append(container); const root = createRoot(container)
+  const onOpenFile = vi.fn((path: string) => { if (path.startsWith('/')) throw new Error('文件路径无效') })
+  try {
+    await act(async () => root.render(<FileChangesCard changes={[
+      { toolCallId: '1', tool: 'write', path: '/project/src/lib/dom.ts', summary: { key: 'dom', path: 'src/lib/dom.ts', tool: 'write', writes: 1, added: 108, removed: 0 } },
+    ]} onOpen={() => {}} onOpenFile={onOpenFile} directory="/project" />))
+    expect(container.textContent).toContain('1 个文件已更改')
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click())
+    expect(container.textContent).toContain('src/lib/')
+    expect(container.textContent).not.toContain('/project/src/lib/')
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="打开 dom.ts"]')!.click())
+    expect(onOpenFile).toHaveBeenCalledExactlyOnceWith('src/lib/dom.ts')
+  } finally { await act(async () => root.unmount()) }
+})
+it('surfaces preview errors instead of failing silently when opening a file fails', async () => {
+  const container = document.createElement('div'); document.body.append(container); const root = createRoot(container)
+  try {
+    await act(async () => root.render(<MiraFileOpenButton path="src/outside.ts" directory="/project" active onOpen={() => { throw new Error('文件路径无效') }} />))
+    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="打开 outside.ts"]')!.click(); await Promise.resolve() })
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe('文件路径无效')
+  } finally { await act(async () => root.unmount()) }
 })
 it('expands a single row per file and reviews the final diff through the actual reply card', async () => {
   const container = document.createElement('div'); document.body.append(container); const root = createRoot(container)

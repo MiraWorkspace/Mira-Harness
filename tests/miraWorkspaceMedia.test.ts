@@ -3,6 +3,7 @@ import { mkdtemp, writeFile, rm, symlink, rename, mkdir, truncate } from 'node:f
 import { get } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import sharp from 'sharp'
 import { LocalMicroAppServer } from '../electron/adapters/localMicroAppServer'
 import { MiraWorkspaceMedia } from '../electron/services/miraWorkspaceMedia'
 
@@ -111,5 +112,66 @@ describe('workspace media streaming', () => {
     await rename(join(value.root, 'workspace'), join(value.root, 'old-workspace')); await mkdir(join(value.root, 'workspace'))
     await writeFile(join(value.root, 'workspace/clip.webm'), 'original')
     expect((await fetch(value.server.getMediaUrl(preview.id), { method: 'HEAD' })).status).toBe(409)
+  })
+})
+
+describe('workspace image streaming and derivatives', () => {
+  it.each([
+    ['APNG', 'image/apng'], ['AVIF', 'image/avif'], ['BMP', 'image/bmp'], ['GIF', 'image/gif'], ['ICO', 'image/x-icon'],
+    ['JPEG', 'image/jpeg'], ['JPG', 'image/jpeg'], ['PNG', 'image/png'], ['WEBP', 'image/webp'],
+  ])('assigns the host MIME type to %s images', async (extension, mediaType) => {
+    const root = await mkdtemp(join(tmpdir(), 'mira-image-mime-')), media = new MiraWorkspaceMedia()
+    const server = new LocalMicroAppServer()
+    fixtures.push({ root, media, server })
+    const path = `image.${extension}`
+    await writeFile(join(root, path), Buffer.from([1, 2, 3]))
+    await expect(media.openImage(root, path, { grantId: 'grant', webContentsId: 1 }, () => undefined)).resolves.toMatchObject({ path, mediaType, byteLength: 3 })
+  })
+
+  it('serves images above 4 MiB and returns cached thumbnail and preview variants', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mira-image-media-')), media = new MiraWorkspaceMedia()
+    const server = new LocalMicroAppServer({ mediaHandler: (path, request, response) => { void media.handle(path, request, response) } })
+    fixtures.push({ root, media, server }); await server.start([])
+    const raw = Buffer.alloc(2000 * 2000 * 3)
+    for (let index = 0; index < raw.length; index++) raw[index] = (index * 2654435761) >>> 24
+    const png = await sharp(raw, { raw: { width: 2000, height: 2000, channels: 3 } }).png({ compressionLevel: 0 }).toBuffer()
+    expect(png.byteLength).toBeGreaterThan(4 * 1024 * 1024)
+    await writeFile(join(root, 'big-shot.png'), png)
+    const owner = { grantId: 'grant', webContentsId: 1 }
+    const preview = await media.openImage(root, 'big-shot.png', owner, () => undefined)
+    expect(preview).toMatchObject({ path: 'big-shot.png', mediaType: 'image/png', byteLength: png.byteLength })
+    expect(JSON.stringify(preview)).not.toContain('dataBase64')
+    const original = await fetch(server.getMediaUrl(preview.id))
+    expect(original.status).toBe(200); expect(original.headers.get('content-type')).toBe('image/png'); expect(Buffer.from(await original.arrayBuffer()).equals(png)).toBe(true)
+    const thumbnail = await fetch(server.getMediaUrl(preview.id, 'thumbnail'))
+    expect(thumbnail.status).toBe(200); expect(thumbnail.headers.get('content-type')).toBe('image/webp'); expect(thumbnail.headers.get('cache-control')).toBe('no-store')
+    const thumbnailBytes = Buffer.from(await thumbnail.arrayBuffer())
+    expect(thumbnailBytes.length).toBeLessThan(png.length)
+    await expect(sharp(thumbnailBytes).metadata()).resolves.toMatchObject({ format: 'webp', width: 1024, height: 1024 })
+    const screen = await fetch(server.getMediaUrl(preview.id, 'preview'))
+    expect(screen.status).toBe(200); expect(screen.headers.get('content-type')).toBe('image/webp')
+    await expect(sharp(Buffer.from(await screen.arrayBuffer())).metadata()).resolves.toMatchObject({ format: 'webp', width: 2000, height: 2000 })
+    const cached = await fetch(server.getMediaUrl(preview.id, 'thumbnail'))
+    expect(Buffer.from(await cached.arrayBuffer()).equals(thumbnailBytes)).toBe(true)
+    await writeFile(join(root, 'big-shot.png'), await sharp({ create: { width: 8, height: 8, channels: 3, background: '#000' } }).png().toBuffer())
+    expect((await fetch(server.getMediaUrl(preview.id, 'thumbnail'))).status).toBe(409)
+    media.release(preview.id, owner)
+    expect((await fetch(server.getMediaUrl(preview.id, 'thumbnail'))).status).toBe(404)
+  })
+
+  it('rejects non-image or empty targets and lets browser-only formats fall back to the original stream', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mira-image-fallback-')), media = new MiraWorkspaceMedia()
+    const server = new LocalMicroAppServer({ mediaHandler: (path, request, response) => { void media.handle(path, request, response) } })
+    fixtures.push({ root, media, server }); await server.start([])
+    const owner = { grantId: 'grant', webContentsId: 1 }
+    await writeFile(join(root, 'drawing.svg'), '<svg/>'); await writeFile(join(root, 'empty.png'), ''); await writeFile(join(root, 'legacy.bmp'), 'bitmap bytes')
+    await expect(media.openImage(root, 'drawing.svg', owner, () => undefined)).rejects.toThrow('不是支持预览的图片格式')
+    await expect(media.openImage(root, 'empty.png', owner, () => undefined)).rejects.toThrow('图片文件为空')
+    await expect(media.openImage(root, 'missing.png', owner, () => undefined)).rejects.toThrow('文件或目录不存在')
+    const bmp = await media.openImage(root, 'legacy.bmp', owner, () => undefined)
+    expect(bmp).toMatchObject({ path: 'legacy.bmp', mediaType: 'image/bmp', byteLength: 12 })
+    expect((await fetch(server.getMediaUrl(bmp.id))).status).toBe(200)
+    expect((await fetch(server.getMediaUrl(bmp.id, 'thumbnail'))).status).toBe(422)
+    expect((await fetch(server.getMediaUrl(bmp.id, 'preview'))).status).toBe(422)
   })
 })

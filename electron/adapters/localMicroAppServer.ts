@@ -70,9 +70,9 @@ export class LocalMicroAppServer {
   }
   private readonly mediaHandler?: LocalMicroAppMediaHandler
 
-  getMediaUrl(id: string) {
+  getMediaUrl(id: string, variant?: 'thumbnail' | 'preview') {
     if (!this._port || !/^[a-f0-9]{64}$/.test(id)) throw new Error('媒体预览服务不可用')
-    return `http://127.0.0.1:${this._port}/mira-media/${id}`
+    return `http://127.0.0.1:${this._port}/mira-media/${id}${variant ? `/${variant}` : ''}`
   }
 
   get port() {

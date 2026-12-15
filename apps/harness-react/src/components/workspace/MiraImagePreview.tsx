@@ -28,6 +28,6 @@ export function MiraImagePreview({ title, source, sourcePath, fit = false, activ
   }
   return <div className={`mira-image-preview${fit ? ' is-fitted' : ''}`} aria-busy={!loaded && !failed}>
     {failed ? <div className="mira-file-preview__notice" role="alert"><ImageOff size={20} /><p>图片无法解码，请检查文件是否损坏或格式是否受支持。</p><button type="button" className="pilot-inline-button" disabled={!active} onClick={onRetry}><RotateCw size={14} />重试</button></div>
-      : <><img key={source} alt={title} className={`mira-image-preview__image${loaded ? '' : ' is-loading'}`} src={source} onLoad={imageLoaded} onError={imageFailed} style={current ? miraImageDisplaySize(sourcePath, current.width, current.height, fit) : undefined} />{!loaded && <div className="mira-image-preview__loading" role="status"><LoaderCircle size={18} className="pilot-spin" /><span>正在加载图片…</span></div>}</>}
+      : <><img key={source} alt={title} className={`mira-image-preview__image${loaded ? '' : ' is-loading'}`} src={source} loading="lazy" decoding="async" onLoad={imageLoaded} onError={imageFailed} style={current ? miraImageDisplaySize(sourcePath, current.width, current.height, fit) : undefined} />{!loaded && <div className="mira-image-preview__loading" role="status"><LoaderCircle size={18} className="pilot-spin" /><span>正在加载图片…</span></div>}</>}
   </div>
 }

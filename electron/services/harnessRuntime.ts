@@ -39,6 +39,16 @@ export function runPromptSuffix(options: { planning?: boolean, activePlan?: Harn
     + (conditionalSections ? `\n\n${conditionalSections}` : '')
     + (options.origin === 'automation' ? `\n\n${UNATTENDED_RUN_SECTION}` : '')
 }
+
+function publicToolImage(value: unknown): ToolCallRecord['image'] | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const source = value as { content?: unknown; mediaType?: unknown; path?: unknown }
+  if (typeof source.mediaType !== 'string' || !isHarnessImageMediaType(source.mediaType)) return undefined
+  const path = typeof source.path === 'string' ? source.path : undefined
+  if (path && path.trim() && !path.startsWith('/') && !path.includes('\\') && !/^[a-z][a-z\d+.-]*:/i.test(path)
+    && !path.split('/').some(segment => !segment || segment === '..')) return { mediaType: source.mediaType, path }
+  return typeof source.content === 'string' ? { mediaType: source.mediaType, content: source.content, ...(path ? { path } : {}) } : undefined
+}
 import { withUsageCost } from './usageCost'
 import type { RuntimeLogRecord } from '../storage/runLogStore'
 import { SUBTASK_ROLE_TOOLS, SubtaskRuntime } from './subtaskRuntime'
@@ -1300,7 +1310,7 @@ export class HarnessRuntime {
       const terminalStatus = stopped ? 'cancelled' : isError ? 'failed' : 'ok'
       const details = result && typeof result === 'object' && 'details' in result ? (result as any).details : undefined
       const directImage = result && typeof result === 'object' && 'image' in result ? (result as any).image : undefined
-      const image = directImage?.content && directImage?.mediaType ? directImage : details?.content && details?.mediaType ? { content: details.content, mediaType: details.mediaType, ...(details.path ? { path: details.path } : {}) } : undefined
+      const image = publicToolImage(directImage?.mediaType ? directImage : details?.mediaType ? { ...(details.content ? { content: details.content } : {}), mediaType: details.mediaType, ...(details.path ? { path: details.path } : {}) } : undefined)
       const blocks = result && typeof result === 'object' && 'content' in result && Array.isArray((result as any).content) ? (result as any).content as Array<{ type?: string, mimeType?: string }> : []
       const readImage = !image && !isError && !stopped && name === 'read' ? blocks.find(block => block?.type === 'image' && typeof block.mimeType === 'string' && isHarnessImageMediaType(block.mimeType)) : undefined
       const imageRef = readImage && typeof (args as any)?.path === 'string' ? { path: publicHarnessText(String((args as any).path), secrets).text, mediaType: readImage.mimeType } : undefined
@@ -1601,7 +1611,7 @@ export class HarnessRuntime {
             const result = await tool.execute(providerCallId, args, signal, publishOutput)
             const output = signal?.aborted && options.subtaskId ? undefined : publicOutput(result)
             const status = signal?.aborted ? 'cancelled' : result?.isError ? 'failed' : 'ok'
-            const image = tool.name === 'generate_image' && status === 'ok' ? result?.image : undefined
+            const image = tool.name === 'generate_image' && status === 'ok' ? publicToolImage(result?.image) : undefined
             updatePublic(id, { status, ...(output ? { output } : {}), ...(image ? { image } : {}), ...(status === 'failed' ? { error: output?.text || '工具执行失败' } : status === 'cancelled' ? { error: '运行已停止' } : {}), completedAt: Date.now() })
             return result
           } catch (error) {

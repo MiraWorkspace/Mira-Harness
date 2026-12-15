@@ -8,10 +8,11 @@ import type { TokensResult } from 'shiki/core'
 import type { PilotController } from '../../state/pilot-state'
 import { renderMiraHighlightedCode } from '../../lib/code-highlighter'
 import { highlightFilePreview } from '../../lib/file-preview-highlighter'
-import { createFileImagePreviewReader, createFilePreviewReader, filePreviewAbsolutePath, filePreviewBreadcrumbs, filePreviewImageSource, filePreviewKey, filePreviewKind, filePreviewLanguage, type FilePreviewSnapshot } from '../../lib/file-preview'
+import { createFilePreviewReader, filePreviewAbsolutePath, filePreviewBreadcrumbs, filePreviewKey, filePreviewKind, filePreviewLanguage, type FilePreviewSnapshot } from '../../lib/file-preview'
 import { miraSvgImageSource } from '../../lib/image-preview'
 import { attachmentBinaryType, attachmentImageType } from '../../lib/attachment-input'
 import { MiraImagePreview } from './MiraImagePreview'
+import { MiraWorkspaceImage } from './MiraWorkspaceImage'
 import { MiraMediaPreview } from './MiraMediaPreview'
 import { MiraDocumentPreview } from './MiraDocumentPreview'
 import { MiraOfficePreview } from './MiraOfficePreview'
@@ -46,6 +47,10 @@ export function FilePreviewPanel({ controller, sessionId: ownerSessionId, projec
     openMediaFor: (_id: string, file: string) => controller.openProjectMedia(projectId, file, rootPath),
     closeMedia: (id: string) => controller.closeMedia(id),
   } : controller, [controller, projectId, rootPath])
+  const imageController = useMemo(() => projectId ? {
+    openImageFor: (_id: string, file: string) => controller.openProjectImage(projectId, file, rootPath),
+    closeMedia: (id: string) => controller.closeMedia(id),
+  } : controller, [controller, projectId, rootPath])
   const key = filePreviewKey({ sessionId, path, directory })
   const [snapshot, setSnapshot] = useState<FilePreviewSnapshot>()
   const [refresh, setRefresh] = useState(0)
@@ -62,27 +67,27 @@ export function FilePreviewPanel({ controller, sessionId: ownerSessionId, projec
   const language = commandOutput ? 'text' : filePreviewLanguage(path)
   const kind = commandOutput ? 'text' : filePreviewKind(path)
   const binary = kind === 'media' || kind === 'pdf' || kind === 'office'
+  const bitmap = kind === 'bitmap'
   const current = snapshot && filePreviewKey(snapshot) === key ? snapshot : undefined
   const ready = current?.status === 'ready'
   const content = ready ? current.content : ''
   const imageKey = JSON.stringify([key, refresh])
-  const imageSource = useMemo(() => current?.status === 'image' ? filePreviewImageSource(current.image) : kind === 'svg' && current?.status === 'ready' ? miraSvgImageSource(current.content) : '', [current, kind])
-  const imageFailed = imageDecode?.key === imageKey && imageDecode.source === imageSource && imageDecode.failed
+  const imageSource = useMemo(() => kind === 'svg' && current?.status === 'ready' ? miraSvgImageSource(current.content) : '', [current, kind])
+  const imageFailed = imageDecode?.key === imageKey && imageDecode.source === (bitmap ? path : imageSource) && imageDecode.failed
+  const bitmapReady = bitmap && imageDecode?.key === imageKey && imageDecode.source === path && !imageDecode.failed
   const unsupportedImageAttachment = kind === 'bitmap' && !attachmentImageType(path)
-  const canAddFile = active && !unsupportedImageAttachment && (binary ? controller.supportsAttachments && Boolean(attachmentBinaryType(path)) : kind === 'bitmap' ? current?.status === 'image' && !imageFailed : ready && !(previewMode === 'preview' && imageFailed))
+  const canAddFile = active && !unsupportedImageAttachment && (binary ? controller.supportsAttachments && Boolean(attachmentBinaryType(path)) : bitmap ? bitmapReady : ready && !(previewMode === 'preview' && imageFailed))
   const breadcrumbs = commandOutput ? ['命令输出', '完整输出.log'] : filePreviewBreadcrumbs(directory, path)
   const absolutePath = commandOutput ? undefined : filePreviewAbsolutePath(directory, path)
 
-  const reader = useMemo(() => binary ? undefined : kind === 'bitmap'
-    ? createFileImagePreviewReader((id, file) => projectId ? controller.readProjectImage(projectId, file, rootPath) : controller.readImageFor(id, file), { sessionId, path, directory }, setSnapshot)
-    : createFilePreviewReader(commandOutput
+  const reader = useMemo(() => binary || bitmap ? undefined : createFilePreviewReader(commandOutput
       ? async (id, file) => ({ path: file, content: await controller.readCommandOutputFor(id, commandOutput.runId, commandOutput.toolId) })
-      : (id, file) => projectId ? controller.readProjectFile(projectId, file, rootPath) : controller.readFileFor(id, file), { sessionId, path, directory }, setSnapshot), [controller, projectId, rootPath, sessionId, path, directory, kind, binary, commandOutput?.runId, commandOutput?.toolId])
+      : (id, file) => projectId ? controller.readProjectFile(projectId, file, rootPath) : controller.readFileFor(id, file), { sessionId, path, directory }, setSnapshot), [controller, projectId, rootPath, sessionId, path, directory, kind, binary, bitmap, commandOutput?.runId, commandOutput?.toolId])
   useEffect(() => {
     // Directory notifications also include unrelated files and watch registration.
     // Media stays attached until explicit refresh; changed-byte range reads fail safely.
-    if (!binary && !commandOutput && watch.revision && watch.paths.includes(workspaceFileParent(path))) setWatchRefresh(value => value + 1)
-  }, [workspaceWatch, path, binary, commandOutput?.runId, commandOutput?.toolId, watch.revision])
+    if (!binary && !bitmap && !commandOutput && watch.revision && watch.paths.includes(workspaceFileParent(path))) setWatchRefresh(value => value + 1)
+  }, [workspaceWatch, path, binary, bitmap, commandOutput?.runId, commandOutput?.toolId, watch.revision])
   useEffect(() => { reader?.read(active, refresh, watchRefresh) }, [reader, active, refresh, watchRefresh])
   useEffect(() => () => reader?.dispose(), [reader])
   useEffect(() => { setPreviewMode('preview'); copyVersion.current += 1 }, [key])
@@ -154,9 +159,10 @@ export function FilePreviewPanel({ controller, sessionId: ownerSessionId, projec
     {toolbarContainer ? createPortal(toolbar, toolbarContainer) : toolbar}
     {watch.error && <div className="mira-file-drawer__error" role="alert"><span>{watch.error}</span><button type="button" title="重试文件自动刷新" aria-label="重试文件自动刷新" onClick={workspaceWatch?.retry}><RotateCw size={14} /></button></div>}
     <div className="mira-file-preview__body">
-      {kind === 'office' ? <MiraOfficePreview key={key} controller={mediaController} sessionId={sessionId} path={path} active={active} refresh={refresh} onRetry={() => setRefresh(value => value + 1)} onOpenLink={onOpenLink} onAddPresentation={onAddPresentation} presentationNavigation={presentationNavigation} /> : kind === 'pdf' ? <MiraDocumentPreview key={key} controller={mediaController} sessionId={sessionId} path={path} active={active} refresh={refresh} onRetry={() => setRefresh(value => value + 1)} /> : kind === 'media' ? <MiraMediaPreview key={key} controller={mediaController} sessionId={sessionId} path={path} active={active} refresh={refresh + watchRefresh} onRetry={() => setRefresh(value => value + 1)} /> : !current || current.status === 'loading' ? <div className="mira-file-preview__notice" role="status"><LoaderCircle size={18} className="pilot-spin" /><span>正在读取文件…</span></div>
+      {bitmap ? <MiraWorkspaceImage key={key} controller={imageController} sessionId={sessionId} path={path} active={active} refresh={refresh} onRetry={() => setRefresh(value => value + 1)} onDecodeChange={failed => setImageDecode({ key: imageKey, source: path, failed })} />
+        : kind === 'office' ? <MiraOfficePreview key={key} controller={mediaController} sessionId={sessionId} path={path} active={active} refresh={refresh} onRetry={() => setRefresh(value => value + 1)} onOpenLink={onOpenLink} onAddPresentation={onAddPresentation} presentationNavigation={presentationNavigation} /> : kind === 'pdf' ? <MiraDocumentPreview key={key} controller={mediaController} sessionId={sessionId} path={path} active={active} refresh={refresh} onRetry={() => setRefresh(value => value + 1)} /> : kind === 'media' ? <MiraMediaPreview key={key} controller={mediaController} sessionId={sessionId} path={path} active={active} refresh={refresh + watchRefresh} onRetry={() => setRefresh(value => value + 1)} /> : !current || current.status === 'loading' ? <div className="mira-file-preview__notice" role="status"><LoaderCircle size={18} className="pilot-spin" /><span>正在读取文件…</span></div>
         : current.status === 'error' ? <div className="mira-file-preview__notice" role="alert"><FileText size={20} /><p>{current.error}</p><button type="button" className="pilot-inline-button" onClick={() => setRefresh(value => value + 1)}><RotateCw size={14} />重试</button></div>
-          : imageSource && (kind === 'bitmap' || previewMode === 'preview') ? <MiraImagePreview key={imageKey} title={path.split('/').pop()!} source={imageSource} sourcePath={path} fit={kind === 'svg'} active={active} onRetry={() => setRefresh(value => value + 1)} onDecodeChange={failed => setImageDecode({ key: imageKey, source: imageSource, failed })} />
+          : imageSource && previewMode === 'preview' ? <MiraImagePreview key={imageKey} title={path.split('/').pop()!} source={imageSource} sourcePath={path} fit={kind === 'svg'} active={active} onRetry={() => setRefresh(value => value + 1)} onDecodeChange={failed => setImageDecode({ key: imageKey, source: imageSource, failed })} />
             : content.length === 0 ? <div className="mira-file-preview__notice"><FileText size={20} /><span>文件为空</span></div>
               : language === 'markdown' && previewMode === 'preview' ? <div className="mira-file-preview__markdown"><MessageMarkdown content={content} directory={directory ? workspaceFileParent(filePreviewAbsolutePath(directory, path)!) : undefined} onOpenLink={onOpenLink} /></div>
               : <FilePreviewSource key={key} content={content} language={language} wrap={wrap} active={active} highlighted={highlighted?.key === key && highlighted.content === content ? highlighted.result : undefined} />}

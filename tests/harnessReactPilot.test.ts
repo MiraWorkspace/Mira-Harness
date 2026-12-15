@@ -465,9 +465,11 @@ describe('project metadata refresh', () => {
     expect(controller.getSnapshot().session?.toolCalls).toEqual([{ ...record, status: 'waiting-confirm', approvalRequestId: 'approval' }])
     expect(controller.getSnapshot().permission?.toolCallId).toBe(record.id)
     const before = controller.getSnapshot()
-    reads[1]({ ...session('a'), activeRun: { id: 'run', startedAt: 10, activities: [], subtasks: [] }, toolCalls: [record] })
+    expect(reads).toHaveLength(1)
+    reads[0]({ ...session('a'), activeRun: { id: 'run', startedAt: 10, activities: [], subtasks: [] }, toolCalls: [record] })
     await Promise.resolve()
-    expect(controller.getSnapshot()).toBe(before)
+    expect(controller.getSnapshot().session?.toolCalls).toEqual(before.session?.toolCalls)
+    expect(controller.getSnapshot().permission?.toolCallId).toBe(record.id)
     emit('tool-call', { id: record.id, runId: 'run', status: 'cancelled', approvalRequestId: 'approval', error: '用户拒绝了操作', completedAt: 12 }, 'a', 'run')
     expect(controller.getSnapshot().session?.toolCalls[0]).toEqual({ ...record, status: 'cancelled', approvalRequestId: 'approval', error: '用户拒绝了操作', completedAt: 12 })
     expect(controller.getSnapshot().permission).toBeUndefined()
@@ -1849,19 +1851,20 @@ describe('React Harness pilot controller', () => {
 
   it('keeps image reads scoped to their captured session after switching tasks', async () => {
     const { controller, host } = fixture()
-    const image = { path: 'assets/mira.png', mediaType: 'image/png', dataBase64: 'aW1hZ2U=', byteLength: 5 }
-    host.readImage = vi.fn(async () => image)
+    const id = 'a'.repeat(64)
+    const image = { id, path: 'assets/mira.png', mediaType: 'image/png', byteLength: 5, url: `http://127.0.0.1:2345/mira-media/${id}`, thumbnailUrl: `http://127.0.0.1:2345/mira-media/${id}/thumbnail`, previewUrl: `http://127.0.0.1:2345/mira-media/${id}/preview` }
+    host.openImage = vi.fn(async () => image)
     await controller.start()
     await controller.open('b')
-    await expect(controller.readImageFor('a', 'assets/mira.png')).resolves.toEqual(image)
-    expect(host.readImage).toHaveBeenCalledWith('a', 'assets/mira.png')
+    await expect(controller.openImageFor('a', 'assets/mira.png')).resolves.toEqual(image)
+    expect(host.openImage).toHaveBeenCalledWith('a', 'assets/mira.png')
     expect(host.readFile).not.toHaveBeenCalled()
     controller.dispose()
   })
 
   it('reports a missing image-preview capability instead of falling back to binary text', async () => {
     const { controller, host } = fixture()
-    await expect(controller.readImageFor('a', 'assets/mira.png')).rejects.toThrow('当前宿主不支持图片预览')
+    await expect(controller.openImageFor('a', 'assets/mira.png')).rejects.toThrow('当前宿主不支持图片预览')
     expect(host.readFile).not.toHaveBeenCalled()
   })
 
@@ -2374,6 +2377,32 @@ describe('React Harness pilot controller', () => {
     emit('run-activity', {})
     await vi.waitFor(() => expect(controller.getSnapshot().session?.toolCalls[0]?.tool).toBe('write'))
     expect(controller.getSnapshot().messages[0]?.content).toBe('生成中')
+    controller.dispose()
+  })
+
+  it('applies structured run activity payloads without refetching the whole session', async () => {
+    const { controller, host, snapshots, emit } = fixture()
+    snapshots.set('a', { ...session('a'), activeRun: { id: 'run', startedAt: 10, activities: [], subtasks: [] } })
+    await controller.start()
+    const reads = vi.mocked(host.getSession).mock.calls.length
+    const activities = [{ id: 'tool-1', label: '读取文件', status: 'running' as const, startedAt: 11 }]
+    emit('run-activity', { messageId: 'reply', activities, subtasks: [] }, 'a', 'run', { sequence: 2 })
+    expect(host.getSession).toHaveBeenCalledTimes(reads)
+    expect(controller.getSnapshot().session?.activeRun?.activities).toEqual(activities)
+    controller.dispose()
+  })
+
+  it('preserves newer run activities when an older session read resolves', async () => {
+    const { controller, host, emit } = fixture()
+    await controller.start()
+    let finish!: (value: HarnessSession) => void
+    vi.mocked(host.getSession).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    emit('run-start', { startedAt: 10 }, 'a', 'run')
+    const activities = [{ id: 'a1', label: '读取文件', status: 'running' as const, startedAt: 11 }]
+    emit('run-activity', { messageId: 'reply', activities, subtasks: [] }, 'a', 'run', { sequence: 2 })
+    finish({ ...session('a'), activeRun: { id: 'run', startedAt: 10, activities: [], subtasks: [] } })
+    await Promise.resolve(); await Promise.resolve()
+    expect(controller.getSnapshot().session?.activeRun?.activities).toEqual(activities)
     controller.dispose()
   })
 

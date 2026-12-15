@@ -44,25 +44,25 @@ describe('workspace editor and watch bridge boundaries', () => {
   })
   it('passes only session and relative path to image preview, ignoring renderer MIME, size and root overrides', async () => {
     const { request, invoke } = bridge()
-    await request('files.read-image', { sessionId: 's', path: 'images/a.png', mediaType: 'text/html', maxBytes: 999999999, workspacePath: '/private/injected' })
-    expect(invoke).toHaveBeenCalledExactlyOnceWith('grant', 'files.read-image', { sessionId: 's', path: 'images/a.png' })
+    await request('files.image-open', { sessionId: 's', path: 'images/a.png', mediaType: 'text/html', maxBytes: 999999999, workspacePath: '/private/injected' })
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('grant', 'files.image-open', { sessionId: 's', path: 'images/a.png' })
   })
   it('rejects image URLs, absolute paths, traversal and NUL before host invocation', async () => {
     const { request, invoke } = bridge()
     for (const path of ['', 'https://example.com/a.png', '/tmp/a.png', 'C:/a.png', '../a.png', 'a/../b.png', 'a\\b.png', 'a\0.png']) {
-      await expect(request('files.read-image', { sessionId: 's', path })).rejects.toMatchObject({ code: 'INVALID_REQUEST' })
+      await expect(request('files.image-open', { sessionId: 's', path })).rejects.toMatchObject({ code: 'INVALID_REQUEST' })
     }
     expect(invoke).not.toHaveBeenCalled()
   })
   it.each([
-    ['图片格式暂不支持预览', '该图片格式暂不支持预览，请使用外部应用打开。'],
-    ['图片文件超过 4 MiB 预览限制', '图片超过 4 MiB 预览限制，请使用外部应用打开。'],
+    ['此文件不是支持预览的图片格式', '该图片格式暂不支持预览，请使用外部应用打开。'],
+    ['图片文件为空或大小不可读取', '图片文件为空或无法读取，请检查文件后重试。'],
     ['文件在读取期间发生变化，请重试', '文件在读取期间发生变化，请重试。'],
     ['目标不是文件', '该路径不是可预览的图片文件，请刷新文件列表后重试。'],
   ])('keeps recoverable image errors: %s', async (failure, message) => {
     const { request, invoke } = bridge()
     invoke.mockRejectedValue(new Error(`Error invoking remote method 'platform:first-party-harness': Error: ${failure}`))
-    await expect(request('files.read-image', { sessionId: 's', path: 'a.png' })).rejects.toMatchObject({ code: 'WORKSPACE_FILE_FAILED', message })
+    await expect(request('files.image-open', { sessionId: 's', path: 'a.png' })).rejects.toMatchObject({ code: 'WORKSPACE_FILE_FAILED', message })
   })
   it('accepts directory roots and only Mira editor identifiers', () => {
     expect(parseFirstPartyHarnessCall('files.open-editor', { sessionId: 's', path: '', editorId: 'mira-finder' })).toEqual({ method: 'files.open-editor', sessionId: 's', path: '', editorId: 'mira-finder' })
@@ -84,7 +84,7 @@ describe('workspace editor and watch bridge boundaries', () => {
     ['files.unwatch', { sessionId: 's', watchId: 'w' }],
     ['files.open-editor', { sessionId: 's', path: 'a.md', editorId: 'mira-textedit' }],
     ['editors.list', undefined],
-    ['files.read-image', { sessionId: 's', path: 'a.png' }],
+    ['files.image-open', { sessionId: 's', path: 'a.png' }],
   ])('redacts unexpected host details for %s', async (method, params) => {
     const { request, invoke } = bridge()
     invoke.mockRejectedValue(new Error("Error invoking remote method 'platform:first-party-harness': Error: private /Users/secret token=unsafe"))
@@ -114,7 +114,7 @@ describe('workspace editor and watch bridge boundaries', () => {
 })
 
 
-it.each(['files.read', 'files.read-image', 'files.media-open'])('previews %s with one explicit project scope and no session', async method => {
+it.each(['files.read', 'files.image-open', 'files.media-open'])('previews %s with one explicit project scope and no session', async method => {
   const { request, invoke } = bridge()
   await request(method, { projectId: 'project-a', path: 'file.md', workspacePath: '/injected' })
   expect(invoke).toHaveBeenCalledExactlyOnceWith('grant', method, { projectId: 'project-a', path: 'file.md' })

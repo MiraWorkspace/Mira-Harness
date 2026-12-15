@@ -1,8 +1,9 @@
 import * as React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createFileImagePreviewReader, createFilePreviewReader, filePreviewKind, filePreviewImageSource, type FilePreviewSnapshot } from '../apps/harness-react/src/lib/file-preview'
+import { createFilePreviewReader, filePreviewKind, type FilePreviewSnapshot } from '../apps/harness-react/src/lib/file-preview'
 import { miraImagePixelRatio, miraImageDisplaySize, miraSvgImageSource } from '../apps/harness-react/src/lib/image-preview'
+import { validateMiraImagePreview } from '../apps/harness-react/src/lib/mira-image-preview'
 import { FilePreviewPanel } from '../apps/harness-react/src/components/workspace/FilePreviewPanel'
 import type { PilotController } from '../apps/harness-react/src/state/pilot-state'
 
@@ -12,7 +13,6 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-const image = { path: 'logo.png', mediaType: 'image/png', dataBase64: 'iVBORw0KGgo=', byteLength: 8 }
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('Mira authorized image preview', () => {
@@ -27,68 +27,30 @@ describe('Mira authorized image preview', () => {
     expect(filePreviewKind('png')).toBe('text')
     expect(filePreviewKind('svg')).toBe('text')
   })
-  it('only constructs inline sources from host-approved bitmap MIME types', () => {
-    expect(filePreviewImageSource(image)).toBe('data:image/png;base64,iVBORw0KGgo=')
-    expect(() => filePreviewImageSource({ ...image, mediaType: 'text/html' })).toThrow('图片格式')
-    expect(() => filePreviewImageSource({ ...image, mediaType: 'image/svg+xml' })).toThrow('图片格式')
+  it('validates localhost media URLs, response paths and image MIME types', () => {
+    const id = 'a'.repeat(64)
+    const preview = { id, path: 'logo.png', mediaType: 'image/png', byteLength: 8, url: `http://127.0.0.1:2345/mira-media/${id}`, thumbnailUrl: `http://127.0.0.1:2345/mira-media/${id}/thumbnail`, previewUrl: `http://127.0.0.1:2345/mira-media/${id}/preview` }
+    expect(validateMiraImagePreview(preview, 'logo.png')).toEqual(preview)
+    expect(() => validateMiraImagePreview({ ...preview, path: 'other.png' }, 'logo.png')).toThrow('路径不匹配')
+    expect(() => validateMiraImagePreview({ ...preview, mediaType: 'image/svg+xml' })).toThrow('响应无效')
+    expect(() => validateMiraImagePreview({ ...preview, mediaType: 'text/html' })).toThrow('响应无效')
+    expect(() => validateMiraImagePreview({ ...preview, url: 'https://example.com/mira-media/' + id })).toThrow('响应无效')
+    expect(() => validateMiraImagePreview({ ...preview, thumbnailUrl: preview.url })).toThrow('响应无效')
+    expect(() => validateMiraImagePreview({ ...preview, previewUrl: `${preview.url}/thumbnail` })).toThrow('响应无效')
   })
-  it('reads bitmap content with captured ownership and rejects mismatched response paths', async () => {
-    const read = vi.fn().mockResolvedValueOnce(image).mockResolvedValueOnce({ ...image, path: 'other.png' })
-    const snapshots: FilePreviewSnapshot[] = []
-    const reader = createFileImagePreviewReader(read, { sessionId: 'alpha', path: 'logo.png', directory: '/tmp/project' }, snapshot => snapshots.push(snapshot))
-    reader.read(true, 0); await Promise.resolve()
-    expect(read).toHaveBeenCalledExactlyOnceWith('alpha', 'logo.png')
-    expect(snapshots.at(-1)).toEqual({ sessionId: 'alpha', path: 'logo.png', directory: '/tmp/project', status: 'image', image })
-    reader.read(true, 1); await Promise.resolve()
-    expect(snapshots.at(-1)).toMatchObject({ status: 'error', error: '文件预览响应路径不匹配，请重试。' })
-    reader.dispose()
-  })
-  it('defers hidden bitmap changes until activation and can recover a read failure', async () => {
-    const read = vi.fn().mockRejectedValueOnce(new Error('图片不存在')).mockResolvedValueOnce(image)
-    const snapshots: FilePreviewSnapshot[] = []
-    const reader = createFileImagePreviewReader(read, { sessionId: 'alpha', path: 'logo.png' }, snapshot => snapshots.push(snapshot))
-    reader.read(false, 0); expect(read).not.toHaveBeenCalled()
-    reader.read(true, 0); await Promise.resolve()
-    expect(snapshots.at(-1)).toMatchObject({ status: 'error', error: '图片不存在' })
-    reader.read(false, 1); reader.read(false, 2); expect(read).toHaveBeenCalledOnce()
-    reader.read(true, 2); await Promise.resolve()
-    expect(snapshots.at(-1)).toMatchObject({ status: 'image', image })
-    reader.read(false, 2); reader.read(true, 2); expect(read).toHaveBeenCalledTimes(2)
-    reader.dispose()
-  })
-  it('reports an invalid bitmap MIME locally and recovers on refresh', async () => {
-    const read = vi.fn().mockResolvedValueOnce({ ...image, mediaType: 'text/html' }).mockResolvedValueOnce(image)
-    const snapshots: FilePreviewSnapshot[] = []
-    const reader = createFileImagePreviewReader(read, { sessionId: 'alpha', path: 'logo.png' }, snapshot => snapshots.push(snapshot))
-    reader.read(true, 0); await Promise.resolve()
-    expect(snapshots.at(-1)).toMatchObject({ status: 'error', error: '图片格式不受支持，请在外部编辑器中打开。' })
-    reader.read(true, 1); await Promise.resolve()
-    expect(snapshots.at(-1)).toMatchObject({ status: 'image', image })
-    reader.dispose()
-  })
-  it.each(['text', 'bitmap'])('cancels a pending same-revision %s read on hide and starts a new read on activation', async kind => {
-    const stale = deferred<typeof image & { content: string }>()
-    const fresh = { ...image, content: 'Fresh' }
+  it('cancels a pending same-revision text read on hide and starts a new read on activation', async () => {
+    const stale = deferred<{ path: string; content: string }>()
+    const fresh = { path: 'logo.png', content: 'Fresh' }
     const read = vi.fn().mockReturnValueOnce(stale.promise).mockResolvedValueOnce(fresh)
     const snapshots: FilePreviewSnapshot[] = []
-    const factory = kind === 'bitmap' ? createFileImagePreviewReader : createFilePreviewReader
-    const reader = factory(read, { sessionId: 'alpha', path: 'logo.png' }, snapshot => snapshots.push(snapshot))
+    const reader = createFilePreviewReader(read, { sessionId: 'alpha', path: 'logo.png' }, snapshot => snapshots.push(snapshot))
     reader.read(true, 0); reader.read(false, 0)
-    stale.resolve({ ...image, content: 'Stale' }); await stale.promise
+    stale.resolve({ path: 'logo.png', content: 'Stale' }); await stale.promise
     expect(snapshots.at(-1)).toMatchObject({ status: 'loading' })
     reader.read(true, 0); await Promise.resolve()
     expect(read).toHaveBeenCalledTimes(2)
-    expect(snapshots.at(-1)?.status).toBe(kind === 'bitmap' ? 'image' : 'ready')
+    expect(snapshots.at(-1)?.status).toBe('ready')
     reader.dispose()
-  })
-  it('discards a late bitmap from the previous root', async () => {
-    const old = deferred<typeof image>()
-    const snapshots: FilePreviewSnapshot[] = []
-    const reader = createFileImagePreviewReader(() => old.promise, { sessionId: 'alpha', path: 'logo.png', directory: '/tmp/old' }, snapshot => snapshots.push(snapshot))
-    reader.read(true, 0); reader.dispose()
-    old.resolve(image); await old.promise
-    expect(snapshots).toHaveLength(1)
-    expect(snapshots[0]).toMatchObject({ status: 'loading', directory: '/tmp/old' })
   })
   it('folds retina bitmap physical pixels to CSS size and fits SVG to the available canvas', () => {
     expect(miraImagePixelRatio('assets/logo@2x.png')).toBe(2)

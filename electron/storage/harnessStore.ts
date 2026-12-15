@@ -129,6 +129,7 @@ function previewFor(session: HarnessSession) {
 export class HarnessStore {
   private readonly paths: MiraPaths
   readonly commandOutputs: MiraCommandOutputs
+  private readonly snapshotTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
   constructor(private readonly database: Database.Database, paths: MiraPaths | string) {
     this.database.function('mira_search_fold', { deterministic: true }, (value: unknown) => typeof value === 'string' ? value.toLowerCase() : '')
@@ -270,7 +271,7 @@ export class HarnessStore {
     return { ...message, attachments: message.attachments.map(file => file.mediaType && !file.content ? this.stagedAttachment(sessionId, file.path) : file) }
   }
 
-  private saveSession(session: HarnessSession, preserveUpdatedAt = false, assistantUpdate?: { insert: boolean }, writeSnapshot = true) {
+  private saveSession(session: HarnessSession, preserveUpdatedAt = false, assistantUpdate?: { insert: boolean }, writeSnapshot = true, scope?: { kind: 'tool'; id: string } | { kind: 'run' }) {
     // An old configuration/run snapshot cannot demote a task after admission.
     const stored = this.database.prepare('SELECT draft_state, parent_session_id FROM harness_sessions WHERE id = ?').get(session.id) as { draft_state: HarnessSession['draftState'] | null; parent_session_id: string | null } | undefined
     if (stored?.draft_state) session = { ...session, draftState: stored.draft_state }
@@ -300,23 +301,87 @@ export class HarnessStore {
           savedAssistant = this.database.prepare('UPDATE harness_messages SET content = ?, payload = ? WHERE session_id = ? AND message_id = ? AND role = ?').run(message.content, JSON.stringify(message), session.id, message.id, 'assistant').changes === 1
         }
       }
-      if (savedAssistant) this.database.prepare('INSERT INTO harness_session_state(session_id, payload, updated_at) VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at').run(session.id, JSON.stringify(session), session.updatedAt)
-      else this.persistStructuredSession(session)
+      if (savedAssistant) this.writeSessionState(session)
+      else if (scope?.kind === 'tool' && session === beforeFreeze) {
+        const tool = session.toolCalls.find(item => item.id === scope.id)
+        if (tool) {
+          this.database.prepare('INSERT INTO harness_tool_calls(session_id, tool_id, payload, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(session_id, tool_id) DO UPDATE SET payload = excluded.payload, created_at = excluded.created_at').run(session.id, tool.id, JSON.stringify(tool), tool.createdAt)
+          this.writeSessionState(session)
+        } else this.persistStructuredSession(session)
+      } else if (scope?.kind === 'run' && session === beforeFreeze) {
+        this.persistActiveRunRows(session)
+        this.writeSessionState(session)
+      } else this.persistStructuredSession(session)
       if (session.projectId && session.draftState !== 'prepared' && !session.parentSessionId) this.database.prepare('UPDATE harness_projects SET updated_at = ?, last_session_at = ? WHERE id = ?').run(session.updatedAt, session.updatedAt, session.projectId)
     })
     persist()
-    if (writeSnapshot) this.writeSessionSnapshot(session, path)
+    if (writeSnapshot) {
+      this.cancelSessionSnapshot(session.id)
+      this.writeSessionSnapshot(session, path)
+    } else this.scheduleSessionSnapshot(session.id)
     return clone(session)
   }
 
   private writeSessionSnapshot(session: HarnessSession, path = this.sessionPath(session)) {
+    mkdirSync(dirname(path), { recursive: true })
     const temporaryPath = `${path}.${process.pid}.tmp`
     writeFileSync(temporaryPath, JSON.stringify(session, null, 2), 'utf8')
     renameSync(temporaryPath, path)
   }
 
-  private persistStructuredSession(session: HarnessSession) {
+  private writeSessionState(session: HarnessSession) {
     this.database.prepare('INSERT INTO harness_session_state(session_id, payload, updated_at) VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at').run(session.id, JSON.stringify(session), session.updatedAt)
+  }
+
+  private persistActiveRunRows(session: HarnessSession) {
+    this.database.prepare('DELETE FROM harness_runs WHERE session_id = ?').run(session.id)
+    this.database.prepare('DELETE FROM harness_run_activities WHERE session_id = ?').run(session.id)
+    this.database.prepare('DELETE FROM harness_subtasks WHERE session_id = ?').run(session.id)
+    if (!session.activeRun) return
+    this.database.prepare('INSERT INTO harness_runs(session_id, run_id, payload, started_at) VALUES (?, ?, ?, ?)').run(session.id, session.activeRun.id, JSON.stringify(session.activeRun), session.activeRun.startedAt)
+    const insertActivity = this.database.prepare('INSERT INTO harness_run_activities(session_id, run_id, activity_id, payload, started_at) VALUES (?, ?, ?, ?, ?)')
+    const insertSubtask = this.database.prepare('INSERT INTO harness_subtasks(session_id, run_id, subtask_id, payload, created_at) VALUES (?, ?, ?, ?, ?)')
+    session.activeRun.activities.forEach(activity => insertActivity.run(session.id, session.activeRun!.id, activity.id, JSON.stringify(activity), activity.startedAt))
+    session.activeRun.subtasks.forEach(task => insertSubtask.run(session.id, session.activeRun!.id, task.id, JSON.stringify(task), task.createdAt))
+  }
+
+  private scheduleSessionSnapshot(id: string) {
+    if (this.snapshotTimers.has(id)) return
+    const timer = setTimeout(() => {
+      this.snapshotTimers.delete(id)
+      this.writeStoredSessionSnapshot(id)
+    }, 1000)
+    timer.unref?.()
+    this.snapshotTimers.set(id, timer)
+  }
+
+  private cancelSessionSnapshot(id: string) {
+    const timer = this.snapshotTimers.get(id)
+    if (!timer) return
+    clearTimeout(timer)
+    this.snapshotTimers.delete(id)
+  }
+
+  private writeStoredSessionSnapshot(id: string) {
+    try {
+      const stored = this.database.prepare('SELECT s.path AS path, st.payload AS payload FROM harness_sessions s JOIN harness_session_state st ON st.session_id = s.id WHERE s.id = ?').get(id) as { path: string; payload: string } | undefined
+      if (stored) this.writeSessionSnapshot(this.parseSession(stored.payload), stored.path)
+    } catch {}
+  }
+
+  flushSessionSnapshots() {
+    for (const id of [...this.snapshotTimers.keys()]) {
+      this.cancelSessionSnapshot(id)
+      this.writeStoredSessionSnapshot(id)
+    }
+  }
+
+  close() {
+    this.flushSessionSnapshots()
+  }
+
+  private persistStructuredSession(session: HarnessSession) {
+    this.writeSessionState(session)
     this.database.prepare('DELETE FROM harness_messages WHERE session_id = ?').run(session.id)
     const insertMessage = this.database.prepare('INSERT INTO harness_messages(session_id, message_id, role, content, payload, created_at) VALUES (?, ?, ?, ?, ?, ?)')
     session.messages.forEach(message => insertMessage.run(session.id, message.id, message.role, message.content, JSON.stringify(message), message.createdAt))
@@ -328,16 +393,7 @@ export class HarnessStore {
     this.database.prepare('DELETE FROM harness_interactions WHERE session_id = ?').run(session.id)
     const insertInteraction = this.database.prepare('INSERT INTO harness_interactions(session_id, interaction_id, payload, created_at) VALUES (?, ?, ?, ?)')
     ;(session.interactions || []).forEach(interaction => insertInteraction.run(session.id, interaction.id, JSON.stringify(interaction), interaction.createdAt))
-    this.database.prepare('DELETE FROM harness_runs WHERE session_id = ?').run(session.id)
-    this.database.prepare('DELETE FROM harness_run_activities WHERE session_id = ?').run(session.id)
-    this.database.prepare('DELETE FROM harness_subtasks WHERE session_id = ?').run(session.id)
-    if (session.activeRun) {
-      this.database.prepare('INSERT INTO harness_runs(session_id, run_id, payload, started_at) VALUES (?, ?, ?, ?)').run(session.id, session.activeRun.id, JSON.stringify(session.activeRun), session.activeRun.startedAt)
-      const insertActivity = this.database.prepare('INSERT INTO harness_run_activities(session_id, run_id, activity_id, payload, started_at) VALUES (?, ?, ?, ?, ?)')
-      const insertSubtask = this.database.prepare('INSERT INTO harness_subtasks(session_id, run_id, subtask_id, payload, created_at) VALUES (?, ?, ?, ?, ?)')
-      session.activeRun.activities.forEach(activity => insertActivity.run(session.id, session.activeRun!.id, activity.id, JSON.stringify(activity), activity.startedAt))
-      session.activeRun.subtasks.forEach(task => insertSubtask.run(session.id, session.activeRun!.id, task.id, JSON.stringify(task), task.createdAt))
-    }
+    this.persistActiveRunRows(session)
   }
 
   private parseSession(raw: string | Partial<HarnessSession>): HarnessSession {
@@ -823,10 +879,32 @@ export class HarnessStore {
       const stored = JSON.parse(structured.payload) as Partial<HarnessSession>
       const session = this.parseSession(stored)
       session.draftState = lifecycle?.draft_state || undefined
-      if (session.messages.some(message => message.attachments?.some(file => file.mediaType && file.content))) return this.saveSession(session, true)
+      const compactedImages = this.compactLegacyToolImages(session)
+      if (compactedImages || session.messages.some(message => message.attachments?.some(file => file.mediaType && file.content))) return this.saveSession(session, true)
       return session
     }
     throw new Error('未找到会话')
+  }
+
+  private compactLegacyToolImages(session: HarnessSession) {
+    if (!session.toolCalls.some(tool => tool.image?.content && tool.image.path)) return false
+    const directory = session.workingDirectory || (session.projectId ? (this.database.prepare('SELECT directory FROM harness_projects WHERE id = ?').get(session.projectId) as { directory?: string } | undefined)?.directory : undefined)
+    if (!directory) return false
+    let root: string
+    try { root = realpathSync(directory) } catch { return false }
+    let changed = false
+    for (const tool of session.toolCalls) {
+      const image = tool.image
+      if (!image?.content || !image.path || isAbsolute(image.path) || image.path.includes('\\') || /^[a-z]:/i.test(image.path) || image.path.split('/').includes('..')) continue
+      try {
+        const target = realpathSync(join(root, image.path))
+        if ((target === root || target.startsWith(`${root}${sep}`)) && statSync(target).isFile()) {
+          tool.image = { mediaType: image.mediaType, path: image.path }
+          changed = true
+        }
+      } catch {}
+    }
+    return changed
   }
 
   updateSession(session: HarnessSession) { return this.saveSession(session) }
@@ -934,7 +1012,7 @@ export class HarnessStore {
       last.content += content
       if (ordered) Object.assign(last, metadata)
     } else session.messages.push({ id: messageId || randomUUID(), role: 'assistant', content, createdAt: now(), ...metadata })
-    return this.saveSession(session, false, incremental ? { insert: !continuation } : undefined)
+    return this.saveSession(session, false, incremental ? { insert: !continuation } : undefined, !incremental)
   }
 
   appendGuidanceMessage(id: string, message: HarnessMessage, previous: Pick<HarnessMessage, 'id' | 'content' | 'parts' | 'sources'>, nextAssistantMessageId: string) {
@@ -1052,7 +1130,7 @@ export class HarnessStore {
   setActiveRun(id: string, activeRun: HarnessSession['activeRun']) {
     const session = this.getSession(id)
     session.activeRun = activeRun
-    return this.saveSession(session)
+    return this.saveSession(session, false, undefined, false, { kind: 'run' })
   }
 
   setActivePlan(id: string, plan: HarnessPlan | undefined) {
@@ -1390,7 +1468,7 @@ export class HarnessStore {
     const session = this.getSession(id)
     const linked = { ...record, messageId: record.messageId || [...session.messages].reverse().find(message => message.role === 'user')?.id }
     session.toolCalls.push(['edit', 'write', 'delete'].includes(record.tool) ? { ...linked, fileChangeDirectory: session.workingDirectory } : linked)
-    return this.saveSession(session)
+    return this.saveSession(session, false, undefined, false, { kind: 'tool', id: record.id })
   }
 
   /** Persist before touching disk. A crash or incomplete write stays explicitly unavailable. */
@@ -1520,7 +1598,7 @@ export class HarnessStore {
   updateTool(id: string, toolId: string, patch: Partial<ToolCallRecord>) {
     const session = this.getSession(id); const tool = session.toolCalls.find(item => item.id === toolId)
     if (tool) Object.assign(tool, patch)
-    return this.saveSession(session)
+    return this.saveSession(session, false, undefined, false, { kind: 'tool', id: toolId })
   }
 
   getPermissionConfig(): PermissionConfig {

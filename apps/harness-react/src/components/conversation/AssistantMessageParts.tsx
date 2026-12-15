@@ -90,8 +90,9 @@ const AssistantReasoning = memo(function AssistantReasoning({ part, memoryKey }:
   </details>
 })
 
-export function AssistantMessageParts({ message, toolsById, streaming = false, permission, permissionPartId, rendererId = message.id, onOpenFile, onOpenCommand, hasPlan = false, subtaskForTool, onOpenSubtask, onStopSubtask, workflowRuns, onOpenWorkflow, hiddenImagePaths }: {
+export function AssistantMessageParts({ message, toolsById, streaming = false, permission, permissionPartId, rendererId = message.id, onOpenFile, onOpenCommand, hasPlan = false, subtaskForTool, onOpenSubtask, onStopSubtask, workflowRuns, onOpenWorkflow, hiddenImagePaths, hideCompletedImages = false }: {
   hiddenImagePaths?: string[]
+  hideCompletedImages?: boolean
   workflowRuns?: MiraFlowRunSummary[]
   onOpenWorkflow?: (identity: MiraFlowRunIdentity, artifact?: ArtifactVersionRecord) => void
   message: HarnessMessage
@@ -113,7 +114,7 @@ export function AssistantMessageParts({ message, toolsById, streaming = false, p
     const { part, tool } = item
     if (hasPlan && tool?.tool === 'set_plan' && tool.status === 'ok') return null
     const child = tool?.tool === 'delegate_task' ? subtaskForTool?.(tool.id) : undefined
-    if (tool?.tool === 'generate_image') return <MiraStreamEntrance key={part.id} identity={`${rendererId}:${part.id}`} active={streaming}><GeneratedImagePart tool={tool} streaming={streaming} />{permission && permissionPartId === part.id && <PermissionResponseCard {...permission} />}</MiraStreamEntrance>
+    if (tool?.tool === 'generate_image') return <MiraStreamEntrance key={part.id} identity={`${rendererId}:${part.id}`} active={streaming}><GeneratedImagePart tool={tool} streaming={streaming} hideCompleted={hideCompletedImages} />{permission && permissionPartId === part.id && <PermissionResponseCard {...permission} />}</MiraStreamEntrance>
     return <MiraStreamEntrance key={part.id} identity={`${rendererId}:${part.id}`} active={streaming && part.type !== 'text'}><div className="mira-assistant-part" data-message-part-id={part.id} data-message-part-type={part.type} data-mira-find-target={part.type === 'text' ? taskFindTargetKey(rendererId, part.id) : undefined}>
       {part.type === 'text' ? <div data-mira-selectable="assistant" data-mira-selection-region={part.id}><MessageMarkdown content={part.text} sources={message.sources} streaming={streaming && part.state === 'streaming'} hiddenImagePaths={hiddenImagePaths} /></div> : part.type === 'reasoning' ? <AssistantReasoning part={part} memoryKey={JSON.stringify(['reasoning', message.runId ?? message.id, part.id])} /> : <>
         {child && onOpenSubtask ? <MiraSubtaskRecord key={child.id} subtask={child} onOpen={() => onOpenSubtask(child.id)} onStop={onStopSubtask ? () => onStopSubtask(child.id) : undefined} /> : tool?.tool === 'create_workflow' && tool.status === 'ok' ? <MiraWorkflowToolSummary tool={tool} run={workflowRuns?.find(run => run.toolCallId === tool.id)} onOpen={onOpenWorkflow} /> : tool ? <ToolRecord tool={tool} onOpenFile={onOpenFile} onOpenCommand={onOpenCommand} /> : <p className="mira-tool-missing" role="status">工具记录暂不可用。</p>}
@@ -123,10 +124,10 @@ export function AssistantMessageParts({ message, toolsById, streaming = false, p
   })}</div>
 }
 
-function GeneratedImagePart({ tool, streaming }: { tool: ToolCallRecord; streaming: boolean }) {
+function GeneratedImagePart({ tool, streaming, hideCompleted }: { tool: ToolCallRecord; streaming: boolean; hideCompleted: boolean }) {
   if (tool.status === 'waiting-confirm') return null
-  if (tool.status === 'running' || (streaming && tool.status === 'ok')) return <GeneratedImageLoading processing={tool.status === 'ok'} />
-  if (tool.image) return <ImageToolPreview image={tool.image} />
+  if (tool.status === 'running' || (streaming && tool.status === 'ok' && !tool.image)) return <GeneratedImageLoading processing={tool.status === 'ok'} />
+  if (tool.image && !hideCompleted) return <ImageToolPreview image={tool.image} />
   if (tool.error) return <p className="mira-tool-error" role="alert">{tool.error}</p>
   return null
 }

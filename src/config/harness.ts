@@ -349,13 +349,6 @@ export interface HarnessWorkspaceFileEntry {
   type: 'directory' | 'file'
 }
 
-export interface HarnessWorkspaceImagePreview {
-  path: string
-  mediaType: string
-  dataBase64: string
-  byteLength: number
-}
-
 export interface HarnessWorkspaceFileSearchResult {
   entries: HarnessWorkspaceFileEntry[]
   truncated: boolean
@@ -558,7 +551,7 @@ export interface HarnessMessageWithdrawal {
 }
 
 export interface ToolCallRecord {
-  image?: { content: string, mediaType: string, path?: string }
+  image?: { content?: string, mediaType: string, path?: string }
   /** Reference-only marker for images returned by read-like tools; bytes stay on disk and load lazily. */
   imageRef?: { path: string, mediaType?: string }
   /** Human-readable facts for the built-in computer control tool. */

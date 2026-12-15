@@ -12,7 +12,7 @@ export function MiraReplyChanges({ changes, onOpen, onOpenFile, directory = '', 
   onDesktopOnly?: () => void; directory?: string; controller?: PilotController; sessionId?: string; active?: boolean; undo?: ReactNode
 }) {
   const [expanded, setExpanded] = useState(false), [review, setReview] = useState<string>()
-  const id = useId(), files = miraReplyChangedFiles(changes)
+  const id = useId(), files = miraReplyChangedFiles(changes, directory)
   if (!files.length) return null
   const known = files.every(file => !file.unavailable), estimated = files.some(file => file.estimated)
   return <section className="mira-reply-changes" aria-label="本轮文件变更">

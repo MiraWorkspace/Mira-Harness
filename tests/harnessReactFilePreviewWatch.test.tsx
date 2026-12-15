@@ -20,9 +20,14 @@ afterEach(async () => {
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done }); return { promise, resolve } }
 async function fixture(path = 'note.md', commandOutput?: { runId: string; toolId: string }) {
   let sequence = 0, emit!: (event: PilotWorkspaceFileEvent) => void
+  const preview = (persistedPath: string, version = 'a') => {
+    const id = version.repeat(64)
+    return { id, path: persistedPath, mediaType: 'image/png', byteLength: 8, url: `http://127.0.0.1:2345/mira-media/${id}`, thumbnailUrl: `http://127.0.0.1:2345/mira-media/${id}/thumbnail`, previewUrl: `http://127.0.0.1:2345/mira-media/${id}/preview` }
+  }
   const controller = {
     readFileFor: vi.fn(async () => ({ path, content: '# Original\n\nFile preview retained' })),
-    readImageFor: vi.fn(async () => ({ path, mediaType: 'image/png', dataBase64: 'original', byteLength: 8 })),
+    openImageFor: vi.fn(async (_session: string, file: string) => preview(file)),
+    closeMedia: vi.fn(async () => undefined),
     readCommandOutputFor: vi.fn(async () => 'command output'),
     supportsWorkspaceWatch: true,
     watchFilesFor: vi.fn(async () => ({ watchId: `watch-${++sequence}` })),
@@ -36,7 +41,7 @@ async function fixture(path = 'note.md', commandOutput?: { runId: string; toolId
   const expand = async () => { await act(async () => watch.setPaths(['', 'other'])); await tick() }
   const changed = async () => { await act(async () => emit({ sessionId: 'a', watchId: `watch-${sequence}`, directory: '/project', paths: [''] })); await tick() }
   await render()
-  return { controller, watch, render, tick, expand, changed }
+  return { controller, preview, watch, render, tick, expand, changed }
 }
 
 it.each(['note.md', 'note.txt'])('keeps the %s DOM and scroll position across watcher registration and folder expansion', async path => {
@@ -66,19 +71,23 @@ it('keeps loaded content visible during a directory check and updates real chang
   expect(preview.textContent).toContain('Updated')
 })
 
-it('preserves a decoded bitmap on unrelated changes and replaces its image only when bytes change', async () => {
+it('keeps a decoded bitmap attached across unrelated watch changes and reloads it on explicit refresh', async () => {
   const view = await fixture('logo.png'); await view.tick()
+  expect(view.controller.openImageFor).toHaveBeenCalledExactlyOnceWith('a', 'logo.png')
   const image = container.querySelector('.mira-image-preview__image')!
+  expect(image.getAttribute('src')).toContain('/preview')
   await act(async () => image.dispatchEvent(new Event('load')))
   const canvas = container.querySelector('.mira-image-preview')!
   await view.expand()
   expect(container.querySelector('.mira-image-preview')).toBe(canvas)
   expect(container.querySelector('.mira-image-preview__image')).toBe(image)
   expect(canvas.getAttribute('aria-busy')).toBe('false')
-  view.controller.readImageFor.mockResolvedValueOnce({ path: 'logo.png', mediaType: 'image/png', dataBase64: 'changed', byteLength: 7 })
-  await view.changed()
+  expect(view.controller.openImageFor).toHaveBeenCalledOnce()
+  view.controller.openImageFor.mockResolvedValueOnce(view.preview('logo.png', 'b'))
+  await act(async () => (container.querySelector('[aria-label="刷新文件"]') as HTMLButtonElement).click())
+  expect(view.controller.closeMedia).toHaveBeenCalledWith('a'.repeat(64))
   expect(container.querySelector('.mira-image-preview__image')).not.toBe(image)
-  expect(container.querySelector('img.mira-image-preview__image')?.getAttribute('src')).toContain('changed')
+  expect(container.querySelector('img.mira-image-preview__image')?.getAttribute('src')).toBe(view.preview('logo.png', 'b').previewUrl)
 })
 
 it('still explicitly reloads on the refresh button and ignores an older background response', async () => {

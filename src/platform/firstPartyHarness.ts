@@ -380,8 +380,8 @@ export function parseFirstPartyHarnessCall(method: string, raw: unknown) {
     case 'files.browser-url':
     case 'files.reveal':
     case 'files.media-open':
-    case 'files.save-copy':
-    case 'files.read-image': {
+    case 'files.image-open':
+    case 'files.save-copy': {
       const path = workspacePath(params.path, method === 'files.reveal')
       if (/^[a-z][a-z\d+.-]*:/i.test(path)) throw new Error('路径无效')
       return { method, ...workspaceScope(params), path } as const

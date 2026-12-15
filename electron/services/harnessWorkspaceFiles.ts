@@ -1,14 +1,8 @@
-import { constants, type BigIntStats } from 'node:fs'
-import { lstat, open, readdir, readFile, realpath } from 'node:fs/promises'
-import { extname, isAbsolute, relative, resolve, sep, posix } from 'node:path'
-import type { HarnessWorkspaceFileEntry, HarnessWorkspaceImagePreview } from '../../src/config/harness'
+import { lstat, readdir, readFile, realpath } from 'node:fs/promises'
+import { isAbsolute, relative, resolve, sep, posix } from 'node:path'
+import type { HarnessWorkspaceFileEntry } from '../../src/config/harness'
 
 const MAX_READ_BYTES = 1_000_000
-const MAX_IMAGE_BYTES = 4 * 1024 * 1024
-const imageMediaTypes: Record<string, string> = {
-  '.apng': 'image/apng', '.avif': 'image/avif', '.bmp': 'image/bmp', '.gif': 'image/gif',
-  '.ico': 'image/x-icon', '.jpeg': 'image/jpeg', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp',
-}
 
 export { searchHarnessWorkspaceFiles } from './harnessWorkspaceSearch'
 
@@ -79,51 +73,5 @@ export async function readHarnessWorkspaceFile(workspacePath: string, requestedP
     return { path: resolved.path, content: content.toString('utf8') }
   } catch (error) {
     throw workspaceFileError(error)
-  }
-}
-
-function sameImageVersion(left: BigIntStats, right: BigIntStats) {
-  return left.dev === right.dev && left.ino === right.ino && left.size === right.size
-    && left.mtimeNs === right.mtimeNs && left.ctimeNs === right.ctimeNs
-}
-
-export async function readHarnessWorkspaceImage(workspacePath: string, requestedPath: string): Promise<HarnessWorkspaceImagePreview> {
-  try {
-    if (typeof requestedPath !== 'string' || !requestedPath.trim() || requestedPath.length > 2048 || requestedPath.includes('\0')
-      || /^[a-z][a-z\d+.-]*:/i.test(requestedPath) || requestedPath.split('/').includes('..')) throw new Error('路径无效')
-    const mediaType = imageMediaTypes[extname(requestedPath).toLowerCase()]
-    if (!mediaType) throw new Error('图片格式暂不支持预览')
-    const root = await realpath(workspacePath)
-    const rootStat = await lstat(root, { bigint: true })
-    const resolved = await resolveHarnessWorkspacePath(root, requestedPath)
-    const initial = await lstat(resolved.target, { bigint: true })
-    if (!initial.isFile()) throw new Error('目标不是文件')
-    if (initial.size > BigInt(MAX_IMAGE_BYTES)) throw new Error('图片文件超过 4 MiB 预览限制')
-    const handle = await open(resolved.target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
-    try {
-      if (!sameImageVersion(initial, await handle.stat({ bigint: true }))) throw new Error('文件在读取期间发生变化，请重试')
-      // One extra byte detects growth without ever allocating an unbounded filesystem payload.
-      const content = Buffer.alloc(Number(initial.size) + 1)
-      let byteLength = 0
-      while (byteLength < content.byteLength) {
-        const result = await handle.read(content, byteLength, content.byteLength - byteLength, byteLength)
-        if (!result.bytesRead) break
-        byteLength += result.bytesRead
-      }
-      const finalHandle = await handle.stat({ bigint: true })
-      if (!sameImageVersion(initial, finalHandle) || BigInt(byteLength) !== initial.size) throw new Error('文件在读取期间发生变化，请重试')
-      const finalRoot = await realpath(workspacePath)
-      const finalRootStat = await lstat(finalRoot, { bigint: true })
-      if (root !== finalRoot || rootStat.dev !== finalRootStat.dev || rootStat.ino !== finalRootStat.ino) throw new Error('文件在读取期间发生变化，请重试')
-      const finalPath = await resolveHarnessWorkspacePath(root, requestedPath)
-      if (finalPath.target !== resolved.target || !sameImageVersion(initial, await lstat(finalPath.target, { bigint: true }))) throw new Error('文件在读取期间发生变化，请重试')
-      return { path: resolved.path, mediaType, dataBase64: content.subarray(0, byteLength).toString('base64'), byteLength }
-    } finally {
-      await handle.close()
-    }
-  } catch (error) {
-    const safeError = workspaceFileError(error)
-    const safeMessages = ['路径无效', '路径不能离开工作目录', '文件或目录不存在', '目标不是目录', '目标不是文件', '没有权限读取文件或目录', '图片格式暂不支持预览', '图片文件超过 4 MiB 预览限制', '文件在读取期间发生变化，请重试']
-    throw new Error(safeError instanceof Error && safeMessages.includes(safeError.message) ? safeError.message : '图片读取失败，请重试')
   }
 }

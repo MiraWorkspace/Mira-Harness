@@ -17,17 +17,33 @@ import { MiraMarkdownCode } from './MiraStreamingCode'
 // 流式管线：streamdown（CJK 断行 + shiki 代码高亮）。
 // 两种状态共用 Worker 高亮缓存；完成态继续保留引用角标与代码复制按钮。
 const staticMarkdown = new MarkdownIt({ html: false, breaks: true, linkify: true })
+function hiddenMessageImage(href: string, directory?: string, hiddenImagePaths?: string[]) {
+  if (!directory || !hiddenImagePaths?.length) return false
+  const link = miraMessageLink(href, directory)
+  if (link?.kind !== 'file') return false
+  const root = directory.replace(/\\/g, '/').replace(/\/$/, '')
+  const windows = /^[a-z]:/i.test(root)
+  return hiddenImagePaths.some(hidden => {
+    const candidate = miraMessageLink(hidden, directory)
+    return candidate?.kind === 'file' && (windows ? candidate.target.toLowerCase() === link.target.toLowerCase() : candidate.target === link.target)
+  })
+}
+function messageImageFilePath(href: string, directory?: string) {
+  if (!directory) return undefined
+  const root = directory.replace(/\\/g, '/').replace(/\/$/, '')
+  const link = miraMessageLink(href, directory)
+  if (link?.kind !== 'file' || !/\.(?:png|jpe?g|webp|gif|apng|avif|bmp|ico)$/i.test(link.target)) return undefined
+  const inside = /^[a-z]:/i.test(root) ? link.target.toLowerCase().startsWith(root.toLowerCase() + '/') : link.target.startsWith(root + '/')
+  return inside ? link.target.slice(root.length + 1) : undefined
+}
 export function messageImageFiles(content: string, directory?: string) {
   if (!directory) return []
-  const root = directory.replace(/\\/g, '/').replace(/\/$/, '')
   const files = new Set<string>()
   for (const block of staticMarkdown.parse(content, {})) for (const token of block.children ?? []) {
     const href = token.type === 'link_open' ? token.attrGet('href') : token.type === 'image' ? token.attrGet('src') : undefined
     if (typeof href !== 'string' || !href) continue
-    const link = miraMessageLink(href, directory)
-    if (link?.kind !== 'file' || !/\.(?:png|jpe?g|webp|gif|apng|avif|bmp|ico)$/i.test(link.target)) continue
-    const inside = /^[a-z]:/i.test(root) ? link.target.toLowerCase().startsWith(root.toLowerCase() + '/') : link.target.startsWith(root + '/')
-    if (inside) files.add(link.target.slice(root.length + 1))
+    const path = messageImageFilePath(href, directory)
+    if (path) files.add(path)
   }
   return [...files]
 }
@@ -52,14 +68,14 @@ staticMarkdown.renderer.rules.image = (tokens, index, options, env, renderer) =>
   if (link?.kind !== 'file' || !/\.(?:png|jpe?g|webp|gif|apng|avif|bmp|ico)$/i.test(link.target)) return defaultImage(tokens, index, options, env, renderer)
   const label = tokens[index].content || link.target.split('/').pop() || '图片'
   const href = /^[a-z]:/i.test(link.target) ? '/' + link.target : link.target
-  return `<a href="${staticMarkdown.utils.escapeHtml(href)}" class="mira-message-file-link">${staticMarkdown.utils.escapeHtml(label)}<img src="${staticMarkdown.utils.escapeHtml(miraFileTreeIcon(link.target))}" width="16" height="16" alt="" aria-hidden="true" /></a>`
+  const hidden = hiddenMessageImage(source, typeof env?.directory === 'string' ? env.directory : undefined, env?.hiddenImagePaths as string[] | undefined)
+  return `<a href="${staticMarkdown.utils.escapeHtml(href)}" class="mira-message-file-link"${hidden ? ' hidden' : ''}>${staticMarkdown.utils.escapeHtml(label)}<img src="${staticMarkdown.utils.escapeHtml(miraFileTreeIcon(link.target))}" width="16" height="16" alt="" aria-hidden="true" /></a>`
 }
 const defaultLinkOpen = staticMarkdown.renderer.rules.link_open ?? ((tokens, index, options, _env, renderer) => renderer.renderToken(tokens, index, options))
 staticMarkdown.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
   const link = miraMessageLink(String(tokens[index].attrGet('href') || ''), typeof env?.directory === 'string' ? env.directory : undefined)
   if (link?.kind !== 'file') return defaultLinkOpen(tokens, index, options, env, renderer)
-  const root = typeof env?.directory === 'string' ? env.directory.replace(/\\/g, '/').replace(/\/$/, '') : ''
-  if (root && (env?.hiddenImagePaths as string[] | undefined)?.includes(link.target.slice(root.length + 1)) && link.target.toLowerCase().startsWith(root.toLowerCase() + '/')) tokens[index].attrSet('hidden', '')
+  if (hiddenMessageImage(link.target, typeof env?.directory === 'string' ? env.directory : undefined, env?.hiddenImagePaths as string[] | undefined)) tokens[index].attrSet('hidden', '')
   tokens[index].attrJoin('class', 'mira-message-file-link')
   return defaultLinkOpen(tokens, index, options, env, renderer) + `<img src="${staticMarkdown.utils.escapeHtml(miraFileTreeIcon(link.target))}" width="16" height="16" alt="" aria-hidden="true" />`
 }

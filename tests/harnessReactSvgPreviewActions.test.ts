@@ -3,6 +3,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FilePreviewPanel, FilePreviewSource } from '../apps/harness-react/src/components/workspace/FilePreviewPanel'
 import { MiraImagePreview } from '../apps/harness-react/src/components/workspace/MiraImagePreview'
+import { MiraWorkspaceImage } from '../apps/harness-react/src/components/workspace/MiraWorkspaceImage'
 import type { PilotController } from '../apps/harness-react/src/state/pilot-state'
 
 const hooks = vi.hoisted(() => ({ states: [] as unknown[], index: 0 }))
@@ -44,6 +45,10 @@ function panel(path = 'broken.svg', active = true) {
   return { render, onAddFile, addButton, setMode }
 }
 
+function imageDecode(path: string, failed: boolean, owner = 'alpha') {
+  return { key: JSON.stringify([JSON.stringify([owner, path, null]), 0]), source: path, failed }
+}
+
 describe('Mira SVG preview and source conversation actions', () => {
   beforeEach(() => { hooks.states = []; hooks.index = 0; vi.stubGlobal('React', React) })
   afterEach(() => vi.unstubAllGlobals())
@@ -80,46 +85,49 @@ describe('Mira SVG preview and source conversation actions', () => {
   ])('adds authorized supported image %s and disables a failed decode until it recovers', (path, mediaType) => {
     const bitmap = panel(path)
     let tree = bitmap.render()
+    expect(findControl(tree, node => node.type === MiraWorkspaceImage)).toBeDefined()
     expect(bitmap.addButton(tree)!.props.disabled).toBe(true)
     bitmap.addButton(tree)!.props.onClick()
     expect(bitmap.onAddFile).not.toHaveBeenCalled()
-    hooks.states[0] = { sessionId: 'alpha', path, status: 'image', image: { path, mediaType, dataBase64: 'fixture', byteLength: 8 } }
+    hooks.states[5] = imageDecode(path, false)
     tree = bitmap.render()
     expect(bitmap.addButton(tree)!.props.disabled).toBe(false)
     bitmap.addButton(tree)!.props.onClick()
     expect(bitmap.onAddFile).toHaveBeenCalledExactlyOnceWith(path)
     bitmap.onAddFile.mockClear()
-    findControl(tree, node => node.type === MiraImagePreview)!.props.onDecodeChange(true)
+    hooks.states[5] = imageDecode(path, true)
     tree = bitmap.render()
     expect(bitmap.addButton(tree)!.props.disabled).toBe(true)
     bitmap.addButton(tree)!.props.onClick()
     expect(bitmap.onAddFile).not.toHaveBeenCalled()
-    findControl(tree, node => node.type === MiraImagePreview)!.props.onDecodeChange(false)
+    hooks.states[5] = imageDecode(path, false)
     tree = bitmap.render()
     expect(bitmap.addButton(tree)!.props.disabled).toBe(false)
     bitmap.addButton(tree)!.props.onClick()
     expect(bitmap.onAddFile).toHaveBeenCalledExactlyOnceWith(path)
+    expect(mediaType).toContain('image/')
   })
 
   it.each([
     ['logo.avif', 'image/avif'], ['logo.apng', 'image/apng'], ['logo.bmp', 'image/bmp'], ['logo.ico', 'image/x-icon'],
   ])('keeps unsupported image %s previewable but explains why it cannot be attached', (path, mediaType) => {
     const bitmap = panel(path)
-    hooks.states[0] = { sessionId: 'alpha', path, status: 'image', image: { path, mediaType, dataBase64: 'fixture', byteLength: 8 } }
+    hooks.states[5] = imageDecode(path, false)
     const tree = bitmap.render()
-    expect(findControl(tree, node => node.type === MiraImagePreview)).toBeDefined()
+    expect(findControl(tree, node => node.type === MiraWorkspaceImage)).toBeDefined()
     const add = bitmap.addButton(tree)!
     expect(add.props.disabled).toBe(true)
     expect(add.props.title).toContain('PNG、JPEG、GIF 或 WebP')
     add.props.onClick()
     expect(bitmap.onAddFile).not.toHaveBeenCalled()
+    expect(mediaType).toContain('image/')
   })
 
   it.each(['loading', 'error', 'wrong-owner', 'inactive'])('refuses a supported image attachment during %s', state => {
     const bitmap = panel('logo.png', state !== 'inactive')
-    hooks.states[0] = state === 'loading' ? { sessionId: 'alpha', path: 'logo.png', status: 'loading' }
-      : state === 'error' ? { sessionId: 'alpha', path: 'logo.png', status: 'error', error: '文件不可读取' }
-        : { sessionId: state === 'wrong-owner' ? 'beta' : 'alpha', path: 'logo.png', status: 'image', image: { path: 'logo.png', mediaType: 'image/png', dataBase64: 'fixture', byteLength: 8 } }
+    if (state === 'error') hooks.states[5] = imageDecode('logo.png', true)
+    if (state === 'wrong-owner') hooks.states[5] = imageDecode('logo.png', false, 'beta')
+    if (state === 'inactive') hooks.states[5] = imageDecode('logo.png', false)
     const add = bitmap.addButton(bitmap.render())!
     expect(add.props.disabled).toBe(true)
     add.props.onClick()

@@ -1,6 +1,6 @@
 import { ArrowUpRight, Bot, Check, ChevronRight, CircleAlert, FilePlus2, FileText, FolderOpen, Globe2, Image as ImageIcon, ImagePlus, LoaderCircle, Monitor, Pencil, Search, Square, TerminalSquare, Wrench } from 'lucide-react'
 import * as Collapsible from '@radix-ui/react-collapsible'
-import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { HarnessRunActivity, HarnessRunSummary, HarnessSubtask, ToolCallRecord } from '../../../../../src/config/harness'
 import { isHarnessImageMediaType } from '../../../../../src/config/harness'
 import { cn } from '../../lib/utils'
@@ -17,6 +17,8 @@ import { MiraAttachmentPreview } from '../composer/MiraAttachmentPreview'
 import { MiraToolImagePreview } from './MiraToolImagePreview'
 import { MiraAuroraCanvas } from './MiraAuroraCanvas'
 import { MiraConversationContext } from './MiraConversationMessages'
+import { useMiraImagePreview } from '../../hooks/useMiraImagePreview'
+import type { MiraAttachmentPreviewAttachment } from '../composer/MiraAttachmentPreview'
 
 const ROLE_LABELS: Record<HarnessSubtask['role'], string> = { explorer: '探索', reviewer: '审查', tester: '测试', implementer: '实现' }
 const SUBTASK_STATUS: Partial<Record<HarnessSubtask['status'], string>> = {
@@ -206,12 +208,43 @@ export function ToolRecord({ tool, onOpenFile, onOpenCommand, hideIcon = false }
   </Collapsible.Root>
 }
 
-export function ImageToolPreview({ image, onLoad, onError }: { image: NonNullable<ToolCallRecord['image']>; onLoad?: () => void; onError?: () => void }) {
+export function ImageToolPreview({ image, onLoad, onError, loading, errorClassName = 'mira-tool-error' }: {
+  image: { content?: string; mediaType?: string; path?: string }; onLoad?: () => void; onError?: () => void; loading?: ReactNode; errorClassName?: string
+}) {
   const { controller, sessionId, active, openFile } = useContext(MiraConversationContext)
   const [open, setOpen] = useState(false)
-  const source = `data:${image.mediaType};base64,${image.content}`
-  const path = image.path || 'generated-image'
-  const attachment = useMemo(() => ({ path, name: path.split(/[\\/]/).pop() || '生成的图片', content: image.content, mediaType: isHarnessImageMediaType(image.mediaType) ? image.mediaType : undefined }), [path, image.content, image.mediaType])
+  const callbacks = useRef({ onLoad, onError }); callbacks.current = { onLoad, onError }
+  const remotePath = image.path
+  const openPreview = sessionId && typeof controller?.openImageFor === 'function' ? (path: string) => controller.openImageFor(sessionId, path) : undefined
+  const closePreview = typeof controller?.closeMedia === 'function' ? (id: string) => controller.closeMedia(id) : undefined
+  const { key: remoteKey, preview: remote, error: remoteError } = useMiraImagePreview({
+    active: Boolean(active && sessionId && remotePath && controller),
+    path: remotePath,
+    open: openPreview,
+    close: closePreview,
+  })
+  const dataSource = useMemo(() => image.content ? `data:${isHarnessImageMediaType(image.mediaType) ? image.mediaType : 'image/png'};base64,${image.content}` : undefined, [image.content, image.mediaType])
+  const contentVersion = useRef({ source: dataSource, value: 0 })
+  if (contentVersion.current.source !== dataSource) contentVersion.current = { source: dataSource, value: contentVersion.current.value + 1 }
+  const candidates = useMemo(() => {
+    if (remote) return [...new Set([remote.thumbnailUrl, remote.previewUrl, remote.url, ...(dataSource ? [dataSource] : [])])]
+    return dataSource ? [dataSource] : []
+  }, [dataSource, remote])
+  const sourceKey = JSON.stringify([remote ? remoteKey : 'data', remote?.id ?? null, contentVersion.current.value])
+  const [sourceState, setSourceState] = useState<{ key: string; index: number; loaded: boolean; error?: string }>({ key: '', index: 0, loaded: false })
+  const state = sourceState.key === sourceKey ? sourceState : { key: sourceKey, index: 0, loaded: false }
+  const sourceIndex = Math.min(state.index, Math.max(0, candidates.length - 1))
+  const source = candidates[sourceIndex]
+  const hasContent = Boolean(image.content)
+  const failure = state.error ?? (remoteError && !hasContent ? remoteError : undefined) ?? (!hasContent && !image.path ? '缺少图片路径，无法预览。' : undefined)
+  useEffect(() => { if (remoteError && !hasContent) callbacks.current.onError?.() }, [remoteError, remoteKey, hasContent])
+  useEffect(() => { if (!image.content && !image.path) callbacks.current.onError?.() }, [image.content, image.path])
+  const path = image.path || remote?.path || 'generated-image'
+  const mediaType = image.mediaType || remote?.mediaType || 'image/png'
+  const attachment = useMemo<MiraAttachmentPreviewAttachment>(() => ({
+    path, name: path.split(/[\\/]/).pop() || '生成的图片',
+    ...(remote ? { mediaType: remote.mediaType, url: remote.url, thumbnailUrl: remote.thumbnailUrl, previewUrl: remote.previewUrl } : { mediaType, content: image.content ?? '' }),
+  }), [path, mediaType, image.content, remote])
   // 生成图保存在工作区内，文件操作可以直接复用会话控制器。
   const fileActions = useMemo(() => sessionId && active ? {
     openInPanel: (target: string) => openFile(target),
@@ -222,7 +255,13 @@ export function ImageToolPreview({ image, onLoad, onError }: { image: NonNullabl
       openWith: (target: string, applicationPath: string) => controller.openFileWithSystemApp({ sessionId }, target, applicationPath),
     } : {}),
   } : undefined, [controller, sessionId, active, openFile])
-  return <><button type="button" className="mira-generated-image-card" aria-label="预览生成的图片" onClick={() => setOpen(true)}><img src={source} alt="生成的图片" onLoad={onLoad} onError={onError} /></button><MiraAttachmentPreview attachment={open ? attachment : undefined} source="Mira 生成的图片" fileActions={fileActions} onClose={() => setOpen(false)} /></>
+  if (failure) return <p className={errorClassName} role="alert">{failure}</p>
+  if (!source) return <>{loading ?? <GeneratedImageLoading processing />}</>
+  const loaded = state.loaded
+  return <>{!loaded && (loading ?? <GeneratedImageLoading processing />)}<button type="button" className="mira-generated-image-card" aria-label="预览生成的图片" style={loaded ? undefined : { position: 'absolute', width: 1, height: 1, overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none' }} onClick={() => setOpen(true)}><img src={source} alt="生成的图片" decoding="async" onLoad={() => { setSourceState({ key: sourceKey, index: sourceIndex, loaded: true }); callbacks.current.onLoad?.() }} onError={() => {
+    if (sourceIndex + 1 < candidates.length) setSourceState({ key: sourceKey, index: sourceIndex + 1, loaded: false })
+    else { setSourceState({ key: sourceKey, index: sourceIndex, loaded: false, error: '图片无法解码，请使用外部应用打开。' }); callbacks.current.onError?.() }
+  }} /></button>{loaded && <MiraAttachmentPreview attachment={open ? attachment : undefined} source="Mira 生成的图片" fileActions={fileActions} onClose={() => setOpen(false)} />}</>
 }
 
 export function GeneratedImageLoading({ processing = false }: { processing?: boolean }) {

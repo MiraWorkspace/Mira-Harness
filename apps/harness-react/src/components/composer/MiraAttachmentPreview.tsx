@@ -8,8 +8,16 @@ import { isHarnessImageMediaType } from '../../../../../src/config/harness'
 import { MiraBinaryAttachmentPreview } from './MiraBinaryAttachmentPreview'
 import { workspaceEditorIcon } from '../../lib/workspace-editors'
 
+export type MiraAttachmentPreviewAttachment = Omit<HarnessMessageAttachment, 'content' | 'mediaType'> & {
+  content?: string
+  mediaType?: string
+  url?: string
+  thumbnailUrl?: string
+  previewUrl?: string
+}
+
 export type MiraAttachmentGalleryItem = {
-  path: string; name: string; attachment?: HarnessMessageAttachment; error?: string; onRetry?: () => void; source?: string
+  path: string; name: string; attachment?: MiraAttachmentPreviewAttachment; error?: string; onRetry?: () => void; source?: string
 }
 
 /** 文件操作只对工作区内的附件开放；冻结附件与外部绝对路径不暴露宿主路径。 */
@@ -32,6 +40,11 @@ const WHEEL_DELTA_LIMIT = 240
 const percentLabel = (scale: number) => `${Math.round(scale * 100)}%`
 const GENERATED_SOURCE = 'Mira 生成的图片'
 const USER_SOURCE = '用户附件'
+function attachmentImageSources(value?: MiraAttachmentPreviewAttachment) {
+  if (!value) return []
+  if (value.content) return [`data:${value.mediaType};base64,${value.content}`]
+  return [...new Set([value.url, value.previewUrl, value.thumbnailUrl].filter((src): src is string => Boolean(src)))]
+}
 
 function PreviewHint({ label, children, suspended = false }: { label: string; children: ReactElement; suspended?: boolean }) {
   const [open, setOpen] = useState(false)
@@ -42,7 +55,7 @@ function PreviewHint({ label, children, suspended = false }: { label: string; ch
 }
 
 export function MiraAttachmentPreview({ attachment, gallery, onSave, onClose, source, fileActions }: {
-  attachment?: HarnessMessageAttachment; gallery?: MiraAttachmentGalleryItem[]
+  attachment?: MiraAttachmentPreviewAttachment; gallery?: MiraAttachmentGalleryItem[]
   onSave?: (attachment: HarnessMessageAttachment) => Promise<unknown>; onClose: () => void
   source?: string; fileActions?: MiraAttachmentFileActions
 }) {
@@ -50,7 +63,8 @@ export function MiraAttachmentPreview({ attachment, gallery, onSave, onClose, so
   const [scale, setScale] = useState(1)
   const [natural, setNatural] = useState(false)
   const [offset, setOffset] = useState({ x: 0, y: 0 })
-  const [imageState, setImageState] = useState<{ attachment: HarnessMessageAttachment; attempt: number; failed: boolean }>()
+  const [imageState, setImageState] = useState<{ attachment: MiraAttachmentPreviewAttachment; attempt: number; failed: boolean }>()
+  const [sourceState, setSourceState] = useState<{ path?: string; attempt?: number; index: number }>({ index: 0 })
   const [attempt, setAttempt] = useState(0)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
@@ -71,6 +85,10 @@ export function MiraAttachmentPreview({ attachment, gallery, onSave, onClose, so
   const index = Math.max(0, items.findIndex(item => item.path === selectedPath))
   const item = items[index]
   const value = item?.attachment
+  const imageSources = attachmentImageSources(value)
+  const sourceIndex = sourceState.path === item?.path && sourceState.attempt === attempt ? Math.min(sourceState.index, Math.max(0, imageSources.length - 1)) : 0
+  const imageSrc = imageSources[sourceIndex]
+  const placeholderSrc = value?.thumbnailUrl && value.thumbnailUrl !== imageSrc ? value.thumbnailUrl : undefined
   const decoded = Boolean(value && imageState?.attachment === value && imageState.attempt === attempt && !imageState.failed)
   const decodeError = Boolean(value && imageState?.attachment === value && imageState.attempt === attempt && imageState.failed)
   // 冻结附件（mira-attachment:）与外部绝对路径不在工作区内，不提供文件操作。
@@ -236,10 +254,10 @@ export function MiraAttachmentPreview({ attachment, gallery, onSave, onClose, so
             </DropdownMenu.Root>
           </div>}
           {onSave && <PreviewHint label="保存附件"><button type="button" aria-label="保存附件" disabled={!value || saving || decodeError} onClick={() => {
-            if (!value || saving) return
+            if (!value?.content || saving) return
             const version = lifetime.current, savedPath = item.path
             setSaving(true); setSaveError('')
-            void onSave(value).catch(error => { if (lifetime.current === version && currentItem.current === savedPath) setSaveError(error instanceof Error ? error.message : '保存失败，请重试。') }).finally(() => { if (lifetime.current === version) setSaving(false) })
+            void onSave(value as HarnessMessageAttachment).catch(error => { if (lifetime.current === version && currentItem.current === savedPath) setSaveError(error instanceof Error ? error.message : '保存失败，请重试。') }).finally(() => { if (lifetime.current === version) setSaving(false) })
           }}>{saving ? <LoaderCircle size={18} className="animate-spin" /> : <Download size={18} />}</button></PreviewHint>}
           {canSaveCopy && item && <PreviewHint label="下载图片"><button type="button" aria-label="下载图片" onClick={() => runFileAction(item.path, fileActions!.saveCopy)}><Download size={18} /></button></PreviewHint>}
           {canReveal && !canOpenWith && item && <PreviewHint label="在文件夹中显示"><button type="button" aria-label="在文件夹中显示" onClick={() => runFileAction(item.path, fileActions!.revealInFolder)}><FolderOpen size={18} /></button></PreviewHint>}
@@ -260,9 +278,9 @@ export function MiraAttachmentPreview({ attachment, gallery, onSave, onClose, so
           if (start?.id === event.pointerId) setOffset(clamp({ x: start.offset.x + event.clientX - start.x, y: start.offset.y + event.clientY - start.y }, scale))
         }} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={() => { drag.current = null }}>
           {imageMode ? item?.error || decodeError ? <div className="mira-attachment-preview__notice" role="alert"><ImageOff size={24} /><p>{item?.error || '图片无法解码，请重试或切换其他图片。'}</p><button type="button" onClick={() => { setImageState(undefined); setAttempt(previous => previous + 1); item?.onRetry?.() }}><RotateCw size={14} />重试</button></div>
-            : value?.content ? <><img key={`${item.path}:${attempt}`} ref={image} src={`data:${value.mediaType};base64,${value.content}`} alt={item.name} draggable={false} onLoad={() => { fitView(); setImageState({ attachment: value, attempt, failed: false }) }} onError={() => setImageState({ attachment: value, attempt, failed: true })} className={natural ? 'is-natural' : undefined} style={{ visibility: decoded ? 'visible' : 'hidden', transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})` }} />{!decoded && <LoaderCircle size={24} className="mira-attachment-preview__loading animate-spin" aria-label="正在加载图片" />}</>
+            : value && imageSrc ? <>{placeholderSrc && !decoded && <img className="mira-attachment-preview__placeholder" src={placeholderSrc} alt="" aria-hidden="true" draggable={false} onError={event => { event.currentTarget.hidden = true }} />}<img key={`${item.path}:${attempt}:${sourceIndex}`} ref={image} src={imageSrc} alt={item.name} draggable={false} decoding="async" onLoad={() => { fitView(); setImageState({ attachment: value, attempt, failed: false }) }} onError={() => { if (sourceIndex + 1 < imageSources.length) setSourceState({ path: item.path, attempt, index: sourceIndex + 1 }); else setImageState({ attachment: value, attempt, failed: true }) }} className={natural ? 'is-natural' : undefined} style={{ visibility: decoded ? 'visible' : 'hidden', transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})` }} />{!decoded && <LoaderCircle size={24} className="mira-attachment-preview__loading animate-spin" aria-label="正在加载图片" />}</>
               : <LoaderCircle size={24} className="animate-spin" aria-label="正在读取图片" />
-            : binaryMode && value ? <MiraBinaryAttachmentPreview key={value.path} attachment={value} /> : <pre>{value?.content}</pre>}
+            : binaryMode && value ? <MiraBinaryAttachmentPreview key={value.path} attachment={value as HarnessMessageAttachment} /> : <pre>{value?.content}</pre>}
         </div>
         {imageMode && <span className="sr-only" role="status">第 {index + 1} 张，共 {items.length} 张图片</span>}
         {saveError && <p className="mira-attachment-preview__save-error" role="alert">{saveError}</p>}

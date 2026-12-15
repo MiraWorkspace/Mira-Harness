@@ -1,12 +1,21 @@
 import type { HarnessFileChange } from '../../../../src/config/harness'
 import type { MiraTaskChangedFile } from '../../../../src/config/miraTaskChanges'
 import { parseDiff } from './diff'
+import { miraToolRelativePath } from './mira-workspace-path'
+
+function changePath(change: HarnessFileChange, directory?: string) {
+  const relative = miraToolRelativePath(change.path, directory)
+  if (relative) return relative
+  if (directory && (change.path.startsWith('/') || /^[a-z]:[\\/]/i.test(change.path))) return change.path.replace(/\\/g, '/')
+  return miraToolRelativePath(change.summary?.path, directory)
+    ?? (change.summary?.path ?? change.path).replace(/\\/g, '/').replace(/^(\.\/)+/, '')
+}
 
 /** Last host summary wins for each file. Legacy repeated edits have no known net totals. */
-export function miraReplyChangedFiles(changes: HarnessFileChange[]): MiraTaskChangedFile[] {
+export function miraReplyChangedFiles(changes: HarnessFileChange[], directory?: string): MiraTaskChangedFile[] {
   const grouped = new Map<string, HarnessFileChange[]>()
   for (const change of changes) {
-    const path = change.path.replace(/\\/g, '/').replace(/^(\.\/)+/, '')
+    const path = changePath(change, directory)
     grouped.set(path, [...(grouped.get(path) ?? []), change])
   }
   return [...grouped].map(([path, operations]) => {

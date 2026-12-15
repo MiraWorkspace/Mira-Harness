@@ -65,8 +65,10 @@ describe('authoritative ordered Harness message parts', () => {
     registry.settleTool('call', 'generate_image', { prompt: 'test' }, result, false, false)
     const record = f.database.harness.getSession(f.sessionId).toolCalls.find(tool => tool.tool === 'generate_image')!
     expect(record.status).toBe('ok')
-    expect(record.image).toMatchObject({ content: 'aW1hZ2U=', mediaType: 'image/png' })
-    expect(f.events.some(event => event.type === 'tool-call' && event.payload.image?.content === 'aW1hZ2U=')).toBe(true)
+    expect(record.image).toMatchObject({ mediaType: 'image/png' })
+    expect(record.image?.path).toMatch(/^\.mira\/generated-images\/image-/)
+    expect(record.image).not.toHaveProperty('content')
+    expect(f.events.some(event => event.type === 'tool-call' && event.payload.image?.path === record.image?.path && !JSON.stringify(event.payload.image).includes('aW1hZ2U='))).toBe(true)
   })
 
   it('records a reference-only image marker when read returns a workspace picture, without persisting base64', async () => {

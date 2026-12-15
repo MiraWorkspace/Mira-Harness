@@ -1103,6 +1103,8 @@ describe('HarnessStore', () => {
       const state = database.prepare('SELECT payload FROM harness_session_state WHERE session_id = ?').get(session.id) as { payload: string }
       const metadata = database.prepare('SELECT path, updated_at FROM harness_sessions WHERE id = ?').get(session.id) as { path: string; updated_at: number }
       expect(JSON.parse(state.payload)).toEqual(saved)
+      expect(JSON.parse(readFileSync(metadata.path, 'utf8')).messages.at(-1)?.content).not.toBe('第一段，第二段')
+      store.flushSessionSnapshots()
       expect(JSON.parse(readFileSync(metadata.path, 'utf8'))).toEqual(saved)
       expect(metadata.updated_at).toBe(saved.updatedAt)
       expect((await store.searchConversations('第二段'))[0]).toMatchObject({ id: session.id, messageId: 'live' })
@@ -1199,6 +1201,67 @@ describe('HarnessStore', () => {
       expect(JSON.parse(user.payload)).toEqual(saved!.messages[0])
       expect(store.hydrateMessageAttachments(session.id, saved!.messages[0]).attachments![0].content).toBe(image)
       expect(database.prepare('SELECT COUNT(*) AS count FROM harness_attachments WHERE session_id = ?').get(session.id)).toEqual({ count: 1 })
+    } finally { database.close(); rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it('strips legacy generated-image base64 on load only when the workspace file still exists', () => {
+    const root = mkdtempSync(join(tmpdir(), 'mira-legacy-tool-images-')), directory = join(root, 'project')
+    const database = new PlatformDatabase(root)
+    try {
+      mkdirSync(join(directory, '.mira', 'generated-images'), { recursive: true })
+      writeFileSync(join(directory, '.mira', 'generated-images', 'kept.png'), 'image')
+      const project = database.harness.createProject(directory)
+      const session = database.harness.createSession(project.id)
+      const present = 'A'.repeat(100_000), missing = 'B'.repeat(100_000)
+      database.harness.updateSession({
+        ...session,
+        workingDirectory: directory,
+        toolCalls: [
+          { id: 'present', tool: 'generate_image', status: 'ok', createdAt: 1, image: { content: present, mediaType: 'image/png', path: '.mira/generated-images/kept.png' } },
+          { id: 'missing', tool: 'generate_image', status: 'ok', createdAt: 2, image: { content: missing, mediaType: 'image/png', path: '.mira/generated-images/missing.png' } },
+        ],
+      })
+      const loaded = database.harness.getSession(session.id)
+      expect(loaded.toolCalls[0].image).toEqual({ mediaType: 'image/png', path: '.mira/generated-images/kept.png' })
+      expect(loaded.toolCalls[1].image).toEqual({ content: missing, mediaType: 'image/png', path: '.mira/generated-images/missing.png' })
+      const stored = database.database.prepare('SELECT payload FROM harness_session_state WHERE session_id = ?').get(session.id) as { payload: string }
+      expect(stored.payload).not.toContain(present)
+      expect(stored.payload).toContain(missing)
+      const snapshot = JSON.parse(readFileSync(new MiraPaths(root).session(session.id), 'utf8'))
+      expect(snapshot.toolCalls[0].image.content).toBeUndefined()
+      expect(snapshot.toolCalls[1].image.content).toBe(missing)
+    } finally { database.close(); rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it('updates tool and active-run rows incrementally without rewriting history or synchronous snapshots', () => {
+    const { root, database, store } = createStore()
+    try {
+      const session = store.createSession()
+      session.messages = [{ id: 'prompt', role: 'user', content: '问题', createdAt: 1 }, { id: 'reply', role: 'assistant', content: '回答', createdAt: 2 }]
+      session.toolCalls = [{ id: 'one', tool: 'read', status: 'running', createdAt: 1 }]
+      session.activePlan = { id: 'plan', status: 'executing', request: '请求', understanding: '理解', steps: [], risks: [], createdAt: 1, updatedAt: 1 }
+      store.updateSession(session)
+      const metadata = database.prepare('SELECT path FROM harness_sessions WHERE id = ?').get(session.id) as { path: string }
+      const originalSnapshot = readFileSync(metadata.path, 'utf8')
+      const beforeMessages = database.prepare('SELECT * FROM harness_messages WHERE session_id = ? ORDER BY rowid').all(session.id)
+      const beforePlan = database.prepare('SELECT * FROM harness_plans WHERE session_id = ?').all(session.id)
+      database.exec(`CREATE TRIGGER forbid_message_rewrite BEFORE DELETE ON harness_messages BEGIN SELECT RAISE(ABORT, 'messages rewritten'); END;
+        CREATE TRIGGER forbid_tool_rewrite BEFORE DELETE ON harness_tool_calls BEGIN SELECT RAISE(ABORT, 'tools rewritten'); END;
+        CREATE TRIGGER forbid_plan_rewrite BEFORE DELETE ON harness_plans BEGIN SELECT RAISE(ABORT, 'plan rewritten'); END;`)
+      store.updateTool(session.id, 'one', { status: 'ok', output: { text: 'done', truncated: false } })
+      store.recordTool(session.id, { id: 'two', tool: 'read', status: 'ok', createdAt: 2 })
+      store.setActiveRun(session.id, { id: 'run', startedAt: 3, activities: [{ id: 'active', label: '执行', status: 'running', startedAt: 3 }], subtasks: [] })
+      const loaded = store.getSession(session.id)
+      expect(loaded.toolCalls).toMatchObject([
+        { id: 'one', status: 'ok', output: { text: 'done', truncated: false } },
+        { id: 'two', status: 'ok' },
+      ])
+      expect(loaded.activeRun).toMatchObject({ id: 'run', activities: [{ id: 'active', status: 'running' }] })
+      expect(database.prepare('SELECT * FROM harness_messages WHERE session_id = ? ORDER BY rowid').all(session.id)).toEqual(beforeMessages)
+      expect(database.prepare('SELECT * FROM harness_plans WHERE session_id = ?').all(session.id)).toEqual(beforePlan)
+      expect(readFileSync(metadata.path, 'utf8')).toBe(originalSnapshot)
+      store.flushSessionSnapshots()
+      expect(JSON.parse(readFileSync(metadata.path, 'utf8'))).toEqual(loaded)
     } finally { database.close(); rmSync(root, { recursive: true, force: true }) }
   })
 

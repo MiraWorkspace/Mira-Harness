@@ -12,7 +12,6 @@ vi.mock('../electron/services/harnessWorkspaceFiles', () => ({
   listHarnessWorkspaceFiles: vi.fn(),
   searchHarnessWorkspaceFiles: vi.fn(),
   readHarnessWorkspaceFile: vi.fn(),
-  readHarnessWorkspaceImage: vi.fn(),
   resolveHarnessWorkspacePath: vi.fn(async (_directory: string, path: string) => ({ target: `/temporary-workspace/${path}`, path })),
 }))
 import { registerPlatformIpcHandlers } from '../electron/ipc/platformIpc'

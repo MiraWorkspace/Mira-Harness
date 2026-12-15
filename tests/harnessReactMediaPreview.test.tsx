@@ -100,20 +100,23 @@ it('reads a project file without a task, ignores late project responses and supp
 
 it('reads project images and releases project media through the existing preview controls', async () => {
   vi.stubGlobal('React', React)
+  const id = 'c'.repeat(64)
+  const image = { id, path: 'image.png', mediaType: 'image/png', byteLength: 5, url: `http://127.0.0.1:2345/mira-media/${id}`, thumbnailUrl: `http://127.0.0.1:2345/mira-media/${id}/thumbnail`, previewUrl: `http://127.0.0.1:2345/mira-media/${id}/preview` }
   const host = {
-    readProjectImage: vi.fn(async () => ({ path: 'image.png', mediaType: 'image/png', dataBase64: 'aW1hZ2U=', byteLength: 5 })),
+    openProjectImage: vi.fn(async () => image),
     openProjectMedia: vi.fn(async (_project: string, path: string) => source(path)), closeMedia: vi.fn(async () => undefined),
-    readImageFor: vi.fn(), openMediaFor: vi.fn(),
+    openImageFor: vi.fn(), openMediaFor: vi.fn(),
   }
   await act(async () => root.render(<FilePreviewPanel controller={host as never} sessionId="" projectId="project" path="image.png" active />))
-  expect(host.readProjectImage).toHaveBeenCalledExactlyOnceWith('project', 'image.png')
-  expect(container.querySelector('.mira-file-preview__body img')?.getAttribute('src')).toContain('data:image/png;base64,')
+  expect(host.openProjectImage).toHaveBeenCalledTimes(1)
+  expect(host.openProjectImage.mock.calls[0]?.slice(0, 2)).toEqual(['project', 'image.png'])
+  expect(container.querySelector('.mira-file-preview__body img')?.getAttribute('src')).toBe(image.previewUrl)
   await act(async () => root.render(<FilePreviewPanel controller={host as never} sessionId="" projectId="project" path="clip.webm" active />))
-  expect(host.openProjectMedia).toHaveBeenCalledExactlyOnceWith('project', 'clip.webm')
+  expect(host.openProjectMedia.mock.calls[0]?.slice(0, 2)).toEqual(['project', 'clip.webm'])
   expect(container.querySelector('video')).not.toBeNull()
   await act(async () => root.render(<FilePreviewPanel controller={host as never} sessionId="" projectId="project" path="clip.webm" active={false} />))
   expect(host.closeMedia).toHaveBeenCalledWith(source().id)
-  expect(host.readImageFor).not.toHaveBeenCalled(); expect(host.openMediaFor).not.toHaveBeenCalled()
+  expect(host.openImageFor).not.toHaveBeenCalled(); expect(host.openMediaFor).not.toHaveBeenCalled()
 })
 
 

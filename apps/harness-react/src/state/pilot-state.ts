@@ -1,7 +1,8 @@
 import type { HarnessProjectUpdateInput } from '../../../../src/config/harness'
 import type { MiraGitSnapshot, MiraGitAction, MiraGitGraph, MiraGitActionResult } from '../../../../src/config/miraGit'
-import { isModelProviderAvailable, type HarnessContextUsage, type HarnessEvent, type HarnessFileReference, type HarnessMessage, type HarnessPermissionRequest, type HarnessProject, type HarnessSession, type HarnessSessionOrderScope, type HarnessSessionSummary, type HarnessUserAnswer, type HarnessWorkspaceFileEntry, type HarnessWorkspaceFileSearchResult, type HarnessWorkspaceGitSnapshot, type HarnessWorkspaceImagePreview, type ModelProviderSummary, type ModelSelection, type PermissionMode } from '../../../../src/config/harness'
+import { isModelProviderAvailable, type HarnessContextUsage, type HarnessEvent, type HarnessFileReference, type HarnessMessage, type HarnessPermissionRequest, type HarnessProject, type HarnessSession, type HarnessSessionOrderScope, type HarnessSessionSummary, type HarnessUserAnswer, type HarnessWorkspaceFileEntry, type HarnessWorkspaceFileSearchResult, type HarnessWorkspaceGitSnapshot, type ModelProviderSummary, type ModelSelection, type PermissionMode } from '../../../../src/config/harness'
 import type { MiraMediaPreview } from '../../../../src/config/miraMedia'
+import type { MiraImagePreview } from '../../../../src/config/miraImage'
 import type { MiraHistoryEditBlocked, MiraHistoryEditWorkspace } from '../../../../src/config/miraFileRewind'
 import type { MiraModelError } from '../../../../src/config/miraModelErrors'
 import type { HarnessAttachmentSaveResult, HarnessBrowserBounds, HarnessBrowserPresentation } from '../../../../src/platform/firstPartyHarness'
@@ -10,7 +11,7 @@ import type { HarnessContextCompactionResult, SendShortcut } from '../../../../s
 import type { HarnessSkillMarketCatalog, HarnessSkillMarketDetail, HarnessSkillMarketItem } from '../../../../src/config/harness'
 import type { HarnessConversationSearchResult } from '../../../../src/config/harness'
 import type { AutomationOverview, AutomationRun, AutomationRunStatus, AutomationTask, AutomationTaskInput, PermissionConfig } from '../../../../src/config/harness'
-import type { HarnessGitContext, HarnessMessagePart, HarnessMessageQueueSnapshot, HarnessMessageSubmissionOptions, HarnessMessageSubmissionResult, HarnessMessageWithdrawal } from '../../../../src/config/harness'
+import type { HarnessGitContext, HarnessMessagePart, HarnessMessageQueueSnapshot, HarnessMessageSubmissionOptions, HarnessMessageSubmissionResult, HarnessMessageWithdrawal, HarnessRunActivity, HarnessSubtask } from '../../../../src/config/harness'
 import type { MiraHarnessControlAction, MiraHarnessControlsState } from '../../../../src/platform/harnessControls'
 import type { MiraAppNavigationCommand, MiraAppNavigationSnapshot, MiraAppNavigationState } from '../../../../src/platform/appNavigation'
 import type { HarnessMessageAttachment, ToolCallRecord } from '../../../../src/config/harness'
@@ -74,10 +75,10 @@ export interface PilotHost {
   openProjectFileInEditor?(projectId: string, path: string, editorId: string, rootPath?: string): Promise<void>
   openFileInEditor?(sessionId: string, path: string, editorId: string): Promise<void>
   readProjectFile?(projectId: string, path: string, rootPath?: string): Promise<{ path: string; content: string }>
-  readProjectImage?(projectId: string, path: string, rootPath?: string): Promise<HarnessWorkspaceImagePreview>
+  openProjectImage?(projectId: string, path: string, rootPath?: string): Promise<MiraImagePreview>
   openProjectMedia?(projectId: string, path: string, rootPath?: string): Promise<MiraMediaPreview>
   readFile(id: string, path: string): Promise<{ path: string; content: string }>
-  readImage?(id: string, path: string): Promise<HarnessWorkspaceImagePreview>
+  openImage?(id: string, path: string): Promise<MiraImagePreview>
   openMedia?(id: string, path: string): Promise<MiraMediaPreview>
   closeMedia?(id: string): Promise<void>
   openTerminal(id: string): Promise<{ terminalId: string; sessionId: string; cwd: string; shell?: string }>
@@ -299,6 +300,10 @@ export class PilotController {
   private workspaceFileListeners = new Set<(event: PilotWorkspaceFileEvent) => void>()
   private beforeNavigation = new Set<(reportFailure?: boolean) => Promise<void> | void>()
   private pendingEditSettlements = new Set<(accepted: boolean) => void>()
+  private restartingSessions = new Set<string>()
+  private toolMutationVersion = 0
+  private toolMutationVersions = new Map<string, number>()
+  private runActivityVersion = 0
   private preferenceWrites = new Map<string, Promise<void>>()
   private unsubscribe?: () => void
   private unsubscribeDeleted?: () => void
@@ -1204,9 +1209,12 @@ export class PilotController {
     const generation = this.generation
     this.update({ running: true, error: undefined })
     let accepted = true
-    try { const result = await action(session, selection); if (result?.disposition === 'blocked') { accepted = false; onBlocked?.(result) } }
-    catch (error) { accepted = false; if (generation === this.generation) this.fail(error) }
-    await this.refreshSession(session.id, generation)
+    this.restartingSessions.add(session.id)
+    try {
+      try { const result = await action(session, selection); if (result?.disposition === 'blocked') { accepted = false; onBlocked?.(result) } }
+      catch (error) { accepted = false; if (generation === this.generation) this.fail(error) }
+      await this.refreshSession(session.id, generation)
+    } finally { this.restartingSessions.delete(session.id) }
     return accepted
   }
   cancelPlan(planId: string) {
@@ -1268,7 +1276,7 @@ export class PilotController {
     return this.host.readFile(id, path)
   }
   readProjectFile(projectId: string, path: string, rootPath?: string) { return this.require('readProjectFile')(projectId, path, rootPath) }
-  readProjectImage(projectId: string, path: string, rootPath?: string) { return this.require('readProjectImage')(projectId, path, rootPath) }
+  openProjectImage(projectId: string, path: string, rootPath?: string) { return this.require('openProjectImage')(projectId, path, rootPath) }
   openProjectMedia(projectId: string, path: string, rootPath?: string) { return this.require('openProjectMedia')(projectId, path, rootPath) }
   readFileFor(sessionId: string, path: string) { return this.host.readFile(sessionId, path) }
   readCommandOutputFor(sessionId: string, runId: string, toolId: string) { return this.require('readCommandOutput')(sessionId, runId, toolId) }
@@ -1277,7 +1285,7 @@ export class PilotController {
   getTaskDiagnosticPathsFor(sessionId: string) { return this.require('getTaskDiagnosticPaths')(sessionId) }
   openMediaFor(sessionId: string, path: string) { return this.host.openMedia ? this.host.openMedia(sessionId, path) : Promise.reject(new Error('当前宿主不支持媒体预览')) }
   closeMedia(id: string) { return this.host.closeMedia?.(id) ?? Promise.resolve() }
-  readImageFor(sessionId: string, path: string): Promise<HarnessWorkspaceImagePreview> { return this.host.readImage ? this.host.readImage(sessionId, path) : Promise.reject(new Error('当前宿主不支持图片预览')) }
+  openImageFor(sessionId: string, path: string): Promise<MiraImagePreview> { return this.host.openImage ? this.host.openImage(sessionId, path) : Promise.reject(new Error('当前宿主不支持图片预览')) }
   openTerminal() {
     const id = this.state.session?.id
     if (!id) return Promise.reject(new Error('尚未选择任务'))
@@ -1349,9 +1357,28 @@ export class PilotController {
   private async refreshSession(id: string, generation: number, replaceMessages = true, confirmedRunChange = false) {
     if (generation !== this.generation || id !== this.activeSessionId || this.disposed) return
     const version = ++this.snapshotVersion
+    const toolVersionAtStart = this.toolMutationVersion
+    const runActivityVersionAtStart = this.runActivityVersion
     try {
       const session = await this.host.getSession(id)
       if (generation !== this.generation || version !== this.snapshotVersion || this.disposed) return
+      if (this.state.session?.id === id) {
+        if (toolVersionAtStart !== this.toolMutationVersion) {
+          const live = this.state.session.toolCalls
+          const liveById = new Map(live.map(tool => [tool.id, tool]))
+          const snapshotTools = session.toolCalls
+          const snapshotIds = new Set(snapshotTools.map(tool => tool.id))
+          const changed = (toolId: string) => (this.toolMutationVersions.get(`${id}\0${toolId}`) ?? 0) > toolVersionAtStart
+          session.toolCalls = [
+            ...snapshotTools.map(tool => changed(tool.id) ? (liveById.get(tool.id) ?? tool) : tool),
+            ...live.filter(tool => !snapshotIds.has(tool.id) && changed(tool.id)),
+          ]
+        }
+        const liveRun = this.state.session.activeRun
+        if (runActivityVersionAtStart !== this.runActivityVersion && liveRun && session.activeRun?.id === liveRun.id) {
+          session.activeRun = { ...session.activeRun, activities: liveRun.activities, subtasks: liveRun.subtasks, ...(liveRun.messageId ? { messageId: liveRun.messageId } : {}) }
+        }
+      }
       const previousGoal = this.state.session?.id === id ? this.state.session.goal : undefined
       if (session.goal && this.retiredGoalIds.has(session.goal.id)) session.goal = this.state.session?.goal
       if (previousGoal && session.goal?.id === previousGoal.id && session.goal.revision < previousGoal.revision) session.goal = previousGoal
@@ -1483,7 +1510,22 @@ export class PilotController {
     const toolCalls = [...session.toolCalls]
     if (previous) toolCalls[index] = tool
     else toolCalls.push(tool)
+    this.toolMutationVersion++
+    this.toolMutationVersions.set(`${event.sessionId}\0${tool.id}`, this.toolMutationVersion)
     this.update({ session: { ...session, toolCalls } })
+    return true
+  }
+  private applyRunActivity(event: HarnessEvent) {
+    const session = this.state.session
+    if (!session || session.id !== event.sessionId || !session.activeRun) return false
+    const payload = event.payload as { messageId?: unknown; activities?: unknown; subtasks?: unknown }
+    if (!Array.isArray(payload.activities)) return false
+    if (event.runId && session.activeRun.id !== event.runId) return false
+    const activities = payload.activities as HarnessRunActivity[]
+    const subtasks = Array.isArray(payload.subtasks) ? payload.subtasks as HarnessSubtask[] : session.activeRun.subtasks
+    const messageId = typeof payload.messageId === 'string' && payload.messageId ? payload.messageId : session.activeRun.messageId
+    this.runActivityVersion++
+    this.update({ session: { ...session, activeRun: { ...session.activeRun, activities, subtasks, ...(messageId ? { messageId } : {}) } } })
     return true
   }
   private settleToolPermission(event: HarnessEvent) {
@@ -1631,7 +1673,7 @@ export class PilotController {
       const modelError = diagnostic?.code === 'MODEL_REQUEST_FAILED' && typeof diagnostic.message === 'string' && typeof diagnostic.detail === 'string' ? diagnostic : undefined
       this.update({ error: String(event.payload.message || '任务执行失败'), modelError })
     }
-    if (event.type === 'run-activity' || event.type === 'tool-call') void this.refreshSession(event.sessionId, generation, false)
+    if (event.type === 'run-activity' && (!this.applyRunActivity(event) || this.restartingSessions.has(event.sessionId))) void this.refreshSession(event.sessionId, generation, false)
     if (event.type === 'message-complete' || event.type === 'interaction-created' || event.type === 'interaction-resolved' || event.type === 'plan-updated' || event.type === 'status' && event.payload.state !== 'running') {
       if (event.type === 'status' && event.payload.state !== 'running') {
         const clearsPermission = !this.state.permission?.runId || this.state.permission.runId === event.runId
