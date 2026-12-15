@@ -281,7 +281,7 @@ See [macOS signing and release](docs/MACOS_RELEASE.md) for certificate setup, bu
 - [x] Plugin marketplace, Skills, Hooks, and MCP
 - [x] Workflow editor and scheduled automation
 - [x] LAN remote chat
-- [ ] Complete Windows installer acceptance testing
+- [x] Complete Windows installer acceptance testing
 - [ ] Integrate Mira Novel Studio
 - [ ] Mira Vision
 

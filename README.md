@@ -281,7 +281,7 @@ macOS 本机测试与正式发布的证书准备、命令和通知验收步骤�
 - [x] 插件市场、Skills、Hooks 与 MCP
 - [x] 工作流编排与定时自动化
 - [x] 局域网远程对话
-- [ ] Windows 安装包完整验收
+- [x] Windows 安装包完整验收
 - [ ] 接入 Mira Novel Studio
 - [ ] Mira Vision
 
