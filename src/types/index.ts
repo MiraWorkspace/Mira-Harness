@@ -191,6 +191,13 @@ export interface PlatformApi {
   onWindowNavigate(listener: (path: string) => void): () => void
   onWindowShortcut?(listener: (input: { key: string; code: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }) => void): () => void
   onWindowCloseContext?(listener: () => void): () => void
+  updater: {
+    getSnapshot(): Promise<import('../config/appUpdater').UpdaterSnapshot>
+    check(): Promise<import('../config/appUpdater').UpdaterSnapshot>
+    download(): Promise<void>
+    install(): Promise<void>
+    onEvent(listener: (snapshot: import('../config/appUpdater').UpdaterSnapshot) => void): () => void
+  }
   listModelProviders(): Promise<import('@/config/harness').ModelProviderSummary[]>
   listModelServices(): Promise<import('@/config/harness').ModelServiceSummary[]>
   getModelConfigPath(): Promise<string>

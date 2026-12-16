@@ -52,8 +52,14 @@
     "beforePack": "./scripts/build-mira-tools.mjs",
     "mac": {
       "target": [
-        "dmg"
+        "dmg",
+        "zip"
       ]
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "MiraWorkspace",
+      "repo": "Mira-Harness"
     },
     "files": [
       "out/**/*",
@@ -134,6 +140,7 @@
     "cmdk": "1.1.1",
     "diff": "^8.0.4",
     "docx-preview": "0.4.0",
+    "electron-updater": "^6.8.11",
     "element-plus": "^2.14.2",
     "fflate": "0.8.3",
     "ignore": "7.0.5",

@@ -41,6 +41,8 @@ vi.mock('../electron/ipc/harnessProjectIpc', () => ({ registerHarnessProjectIpcH
 vi.mock('../electron/ipc/harnessSessionIpc', () => ({ registerHarnessSessionIpcHandlers: vi.fn() }))
 vi.mock('../electron/ipc/harnessWorkspaceIgnoreIpc', () => ({ registerHarnessWorkspaceIgnoreIpcHandlers: vi.fn() }))
 vi.mock('../electron/ipc/miraFlowIpc', () => ({ registerMiraFlowIpc: vi.fn() }))
+vi.mock('../electron/services/appUpdater', () => ({ MiraAppUpdater: class { reconfigure = vi.fn(); dispose = vi.fn(); getSnapshot = vi.fn(); check = vi.fn(); download = vi.fn(); quitAndInstall = vi.fn() } }))
+vi.mock('../electron/ipc/updaterIpc', () => ({ registerUpdaterIpc: vi.fn() }))
 
 beforeEach(() => {
   vi.resetModules()

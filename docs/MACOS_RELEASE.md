@@ -48,3 +48,18 @@
    ```
 
    然后检查授权弹窗、系统通知列表、通知显示和点击后返回对应会话。不能用单元测试或验签替代这些验收。
+
+## 自动更新产物
+
+Mira 通过 GitHub Release 的 `latest-mac.yml` 检测新版本，用户确认后由系统打开已下载的 DMG；Windows 则启动 NSIS 安装程序。正式发布时需上传以下产物：
+
+- `Mira-<version>-arm64.dmg`：自动更新下载和手动安装共用的安装包
+- `latest-mac.yml`：最新版本元数据（版本号、sha512、DMG 文件名）
+
+客户端下载完成后提示用户点击“立即安装”，随后打开 DMG 由用户拖入 Applications。升级完成并重新启动新版本后，Mira 会自动清理已下载的安装包。不放 `latest-mac.yml` 或文件名不一致时，客户端“检查更新”会提示失败。
+
+Windows 安装包的自动更新产物（`latest.yml`、`.exe.blockmap`）同理，从 Windows 构建产物的 `dist/` 目录一并上传；点击“立即安装”会拉起 NSIS 安装程序，由安装程序关闭旧版本、覆盖安装并在完成后启动新版本。
+
+这套更新流程不依赖 Squirrel 的应用替换，因此 `desktop:build` 生成的 ad-hoc 签名 DMG 也能验证完整的下载与安装流程；但公开发布给其他用户时，未公证的 macOS 应用仍可能触发 Gatekeeper 提示。
+
+当前构建仍会同时生成 `Mira-<version>-arm64-mac.zip` 与 blockmap 供旧版 electron-updater 客户端兼容；新版客户端会始终选择 DMG。若只服务已包含本次改动的新版本，则发布 DMG 与 `latest-mac.yml` 即可。

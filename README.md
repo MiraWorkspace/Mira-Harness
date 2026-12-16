@@ -262,7 +262,7 @@ npm run dev
 | `npm run build` | Vue / React 类型检查和完整生产构建 |
 | `npm test` | 运行 Vitest 回归测试 |
 | `npm run desktop:build` | 构建带 ad-hoc 签名并验签的 macOS arm64 本机测试 DMG |
-| `npm run desktop:release` | 构建 Developer ID 签名并经 Apple 公证的 macOS arm64 正式 DMG |
+| `npm run desktop:release` | 构建 Developer ID 签名并经 Apple 公证的 macOS arm64 正式 DMG 与自动更新 ZIP |
 | `npm run desktop:build:win` | 在 Windows 上构建 x64 NSIS 安装包 |
 | `npm run harness:build` | 单独重建 React 工作台及远程客户端 |
 | `npm run flow:build` | 单独重建工作流编译器与运行时 |

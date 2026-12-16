@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 export function macBuildArguments(release = false, env = process.env) {
   if (release && !env.APPLE_KEYCHAIN_PROFILE) throw new Error('正式发布需要 Apple 公证凭据：先用 xcrun notarytool store-credentials 保存凭据，再设置 APPLE_KEYCHAIN_PROFILE。详见 docs/MACOS_RELEASE.md。')
-  return ['--mac', 'dmg', '--arm64', '--config.forceCodeSigning=true', '--config.afterSign=scripts/verify-macos-signature.mjs',
+  return ['--mac', 'dmg', 'zip', '--arm64', '--config.forceCodeSigning=true', '--config.afterSign=scripts/verify-macos-signature.mjs',
     `--config.mac.hardenedRuntime=${release}`, `--config.mac.notarize=${release}`,
     ...(release ? ['--config.mac.type=distribution'] : ['--config.mac.identity=-'])]
 }

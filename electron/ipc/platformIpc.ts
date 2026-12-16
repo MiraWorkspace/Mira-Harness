@@ -14,6 +14,7 @@ import type { MicroApp } from '../../src/types'
 import { invokeMiraFlowRequest, type MiraFlowRequestPort } from './miraFlowIpc'
 import { firstPartyAppManifests, validateFirstPartyAppManifest, type FirstPartyAppManifest } from '../../src/config/firstPartyApps'
 import { assertComposerFollowupMode, resolveComposerFollowupMode, assertComposerModelPickerStyle, resolveComposerModelPickerStyle } from '../../src/config/composerPreferences'
+import { isUpdaterPreferenceKey } from '../../src/config/appUpdater'
 import { FirstPartyGrantStore } from '../security/firstPartyGrant'
 import { parseFirstPartyHarnessCall, type HarnessAttachmentSaveResult } from '../../src/platform/firstPartyHarness'
 import type { HarnessRuntime } from '../services/harnessRuntime'
@@ -58,6 +59,7 @@ export interface PlatformIpcDependencies {
   skillMarketplace?: SkillMarketplaceService
   automationScheduler?: AutomationScheduler
   onThemePreferenceChanged?: () => void
+  onUpdaterPreferencesChanged?: () => void
   appViews?: AppViewManager
   appRuntime?: AppRuntime
 }
@@ -83,7 +85,7 @@ function resolveFirstPartyGrant(event: { sender: { id: number }; senderFrame?: {
   return { grant, manifest }
 }
 
-export function registerPlatformIpcHandlers({ computerSettings, remoteControl, database, harnessRuntime, flows, localMicroAppServer, apps, workspaceMedia, workspaceHtml, terminalSessions, workspaceWatch, mcpConfigStore, mcpManager, skillMarketplace, automationScheduler, onThemePreferenceChanged, appViews, appRuntime, firstPartyManifests = firstPartyAppManifests, firstPartyGrantStore = new FirstPartyGrantStore() }: PlatformIpcDependencies) {
+export function registerPlatformIpcHandlers({ computerSettings, remoteControl, database, harnessRuntime, flows, localMicroAppServer, apps, workspaceMedia, workspaceHtml, terminalSessions, workspaceWatch, mcpConfigStore, mcpManager, skillMarketplace, automationScheduler, onThemePreferenceChanged, onUpdaterPreferencesChanged, appViews, appRuntime, firstPartyManifests = firstPartyAppManifests, firstPartyGrantStore = new FirstPartyGrantStore() }: PlatformIpcDependencies) {
   const userAgents = (call: ReturnType<typeof parseFirstPartyHarnessCall>) => {
     if (!['agents.list', 'agents.read', 'agents.save', 'agents.delete', 'agents.setEnabled'].includes(call.method)) throw new Error('智能体请求无效')
     let directory: string | undefined
@@ -224,6 +226,7 @@ export function registerPlatformIpcHandlers({ computerSettings, remoteControl, d
     if (key === 'modelPickerStyle') assertComposerModelPickerStyle(value)
     const result = database.savePreference(key, value)
     if (key === 'themeMode') onThemePreferenceChanged?.()
+    if (isUpdaterPreferenceKey(key)) onUpdaterPreferencesChanged?.()
     return result
   })
   ipcMain.handle('platform:update-menus', (_event, menus) => database.saveMenus(menus))

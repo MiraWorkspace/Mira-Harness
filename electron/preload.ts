@@ -7,6 +7,7 @@ import { automationApi } from './preload/automationApi'
 import { mcpApi } from './preload/mcpApi'
 import { miraFlowApi } from './preload/miraFlowApi'
 import { notificationApi } from './preload/notificationApi'
+import { updaterApi } from './preload/updaterApi'
 
 contextBridge.exposeInMainWorld('platform', {
   ...platformApi,
@@ -17,4 +18,5 @@ contextBridge.exposeInMainWorld('platform', {
   ...mcpApi,
   ...miraFlowApi,
   ...notificationApi,
+  updater: updaterApi,
 })

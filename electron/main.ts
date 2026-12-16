@@ -28,6 +28,8 @@ import { handleDetachedViewCommand } from './services/detachedViewWindow'
 import { configureResourceManager, isResourceManagerWindow } from './bootstrap/resourceManager'
 import { isWorkbenchId, markLegacyDataCleared, WORKBENCH_LEGACY_CLEARED_KEY } from './services/workbenchLegacyPolicy'
 import { miraHome } from './bootstrap/miraHome'
+import { MiraAppUpdater } from './services/appUpdater'
+import { registerUpdaterIpc } from './ipc/updaterIpc'
 
 const keepAwake = new AutomationKeepAwake(powerSaveBlocker)
 let keepAwakeTimer: ReturnType<typeof setInterval> | undefined
@@ -37,6 +39,7 @@ let lanRemote: MiraLanRemote | undefined
 let shutdown: Promise<void> | undefined
 let shutdownComplete = false
 let notifications: MiraNotifications | undefined
+const appUpdater = new MiraAppUpdater()
 const terminalSessions = new HarnessTerminalSessions()
 const workspaceWatch = new HarnessWorkspaceWatch()
 const miraPaths = new MiraPaths(miraHome(app.isPackaged, process.env, app.getPath('home'))).ensure()
@@ -92,6 +95,8 @@ app.whenReady().then(async () => {
   })
   services.harnessRuntime.onPublicEvent(event => notifications?.handle(event))
   registerNotificationIpc(notifications)
+  registerUpdaterIpc(appUpdater)
+  appUpdater.reconfigure(services.database.getSnapshot().preferences)
   if (process.platform === 'win32') app.setAppUserModelId('com.tuyn53.mira')
   let remoteOwner: import('electron').WebContents | undefined
   const remoteHarness = createRemoteHarness(services.database, services.harnessRuntime, () => {
@@ -109,7 +114,7 @@ app.whenReady().then(async () => {
     const enabled = services.database.getSnapshot().preferences.keepComputerAwake === true
     keepAwake.update(enabled, enabled)
   }, 1000)
-  registerPlatformIpcHandlers({ computerSettings: services.computerSettings, remoteControl, database: services.database, harnessRuntime: services.harnessRuntime, flows: services.miraFlowController, localMicroAppServer: services.localMicroAppServer, apps: services.apps, workspaceMedia: services.workspaceMedia, workspaceHtml: services.workspaceHtml, terminalSessions, workspaceWatch, mcpConfigStore: services.mcpConfigStore, mcpManager: services.mcpManager, skillMarketplace: services.skillMarketplace, automationScheduler: services.automationScheduler, onThemePreferenceChanged: publishAppTheme, appViews: services.appViews, appRuntime: services.appRuntime })
+  registerPlatformIpcHandlers({ computerSettings: services.computerSettings, remoteControl, database: services.database, harnessRuntime: services.harnessRuntime, flows: services.miraFlowController, localMicroAppServer: services.localMicroAppServer, apps: services.apps, workspaceMedia: services.workspaceMedia, workspaceHtml: services.workspaceHtml, terminalSessions, workspaceWatch, mcpConfigStore: services.mcpConfigStore, mcpManager: services.mcpManager, skillMarketplace: services.skillMarketplace, automationScheduler: services.automationScheduler, onThemePreferenceChanged: publishAppTheme, onUpdaterPreferencesChanged: () => appUpdater.reconfigure(services!.database.getSnapshot().preferences), appViews: services.appViews, appRuntime: services.appRuntime })
   ipcMain.on('mira-app:ready', event => { services?.appViews.ready(event.sender, event.senderFrame) })
   ipcMain.on('mira:detached-command', (event, action) => { if (event.senderFrame === event.sender.mainFrame) handleDetachedViewCommand(event.sender, action) })
   ipcMain.handle('mira:browser-bind', (event, sessionId, browserId, guestId) => {
@@ -151,6 +156,7 @@ app.on('before-quit', event => {
   services?.appViews.closeAll()
   services?.appNotifications.dispose()
   services?.appRuntime.close()
+  appUpdater.dispose()
   miraWindows().forEach(window => { if (!window.isDestroyed()) window.hide() })
   destroyTray()
   services?.automationScheduler.stop()

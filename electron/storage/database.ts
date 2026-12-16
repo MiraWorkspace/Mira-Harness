@@ -26,7 +26,7 @@ import { validateSnapshot } from '../../src/config/platformValidation'
 import { DEFAULT_ASSISTANT_TONE, type HarnessHistoryPage, type HarnessHistoryQuery, type HarnessUsageStats } from '../../src/config/harness'
 import type { MenuItem, MicroApp, PlatformSnapshot } from '../../src/types'
 
-const DEFAULT_PREFERENCES = { loadingStyle: 'cube-grid', showContextUsage: true, sendShortcut: 'enter', assistantTone: DEFAULT_ASSISTANT_TONE }
+const DEFAULT_PREFERENCES = { loadingStyle: 'cube-grid', showContextUsage: true, sendShortcut: 'enter', assistantTone: DEFAULT_ASSISTANT_TONE, autoUpdateEnabled: true, autoDownloadEnabled: false, updateCheckInterval: '6h' }
 const HARNESS_COMPOSER_PREFERENCE = 'first-party.mira-harness.harness-react-composer-drafts'
 const HARNESS_SIDEBAR_PREFERENCE = 'first-party.mira-harness.session-drawer'
 

@@ -2,6 +2,7 @@
   <el-config-provider :size="layoutStore.config.componentSize">
     <AppErrorBoundary><AppRouterView /></AppErrorBoundary>
     <AppLoadingOverlay :active="globalLoading.active.value" :text="globalLoading.text.value" global />
+    <UpdateReadyToast />
   </el-config-provider>
 </template>
 
@@ -16,6 +17,7 @@ import { isMiraPrimaryModifier, miraWorkbenchShortcut } from '@/platform/workben
 import { getPlatformApi } from '@/platform'
 import AppLoadingOverlay from '@/components/AppLoadingOverlay.vue'
 import AppErrorBoundary from '@/components/AppErrorBoundary.vue'
+import UpdateReadyToast from '@/components/UpdateReadyToast.vue'
 import AppRouterView from './AppRouterView.vue'
 import { useLoading } from '@/hooks/useLoading'
 
