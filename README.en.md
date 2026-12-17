@@ -36,11 +36,11 @@ Conversations, configuration, memory, and run history stay on your computer. Con
 
 ## Features
 
-### Preparing v0.1.0-beta.3
+### Preparing v0.1.1-beta.1
 
-This is the third beta of `0.1.0`; the source version is `0.1.0-beta.3`. Changes since Beta 2 include image generation and tiered image previews, attachment Save As and macOS Open With, workspace file drop and reference-based images, drag sorting for providers and model instances, a combined model/reasoning picker, and eight assistant tone presets. Workbench is released independently and keeps its own version number.
+This is the first beta of `0.1.1`, continuing from `v0.1.0-beta.3`; the source version is `0.1.1-beta.1`. It adds desktop auto-update with manual checks, configurable check intervals, optional background downloads, a ready-to-install prompt, system installer handoff for DMG and NSIS packages, and automatic installer cleanup after upgrading. Windows attachment previews now also support system application selection and launch, matching macOS. Workbench is released independently and keeps its own version number.
 
-See the [Beta 3 release notes](docs/releases/v0.1.0-beta.3.md) (Chinese) for changes, upgrade guidance, and installer acceptance requirements. Refer to the actual GitHub Release notes and assets for installer availability and signing status.
+See the [v0.1.1-beta.1 release notes](docs/releases/v0.1.1-beta.1.md) (Chinese) for changes, upgrade guidance, and installer acceptance requirements. Refer to the actual GitHub Release notes and assets for installer availability and signing status.
 
 ### Tasks and agent collaboration
 
