@@ -30,6 +30,7 @@ function mount(snapshot: UpdaterSnapshot = { status: 'idle' }) {
       getSnapshot: vi.fn(async () => snapshot),
       check: vi.fn(async () => undefined),
       download: vi.fn(async () => undefined),
+      cancel: vi.fn(async () => ({ status: 'available', version: '0.2.0' })),
       install: vi.fn(async () => undefined),
       onEvent: (listener: (value: UpdaterSnapshot) => void) => { host.listeners.add(listener); return () => host.listeners.delete(listener) },
     },
@@ -38,9 +39,14 @@ function mount(snapshot: UpdaterSnapshot = { status: 'idle' }) {
   const { app } = renderer.mount(Page, {}, components)
   mounted.push(app)
   const find = (label: string) => renderer.all().find(node => node.type === 'ElSegmented' && node.props['aria-label'] === label)!
-  const button = () => renderer.all().find(node => node.type === 'button' && String(node.props.class ?? '').includes('about-update'))!
+  const hasClass = (node: VueTestNode, name: string) => String(node.props.class ?? '').split(/\s+/).includes(name)
+  const button = () => renderer.all().find(node => node.type === 'button' && hasClass(node, 'about-update'))!
+  const cancelButton = () => renderer.all().find(node => node.type === 'button' && hasClass(node, 'about-update-cancel'))
+  const fill = () => renderer.all().find(node => String(node.props.class ?? '').includes('about-update__fill'))!
+  const fillTransform = () => (fill().props.style as { transform?: string } | undefined)?.transform
   const emit = async (snapshot: UpdaterSnapshot) => { for (const listener of host.listeners) listener(snapshot); await drain() }
-  return { renderer, find, button, emit, text: () => { const collect = (node: VueTestNode): string => node.text + node.children.map(collect).join(''); return collect(renderer.root) } }
+  const hasStatusRow = () => renderer.all().some(node => String(node.props.class ?? '').includes('about-update-status'))
+  return { renderer, find, button, cancelButton, fillTransform, emit, hasStatusRow, text: () => { const collect = (node: VueTestNode): string => node.text + node.children.map(collect).join(''); return collect(renderer.root) } }
 }
 
 beforeEach(() => {
@@ -71,30 +77,71 @@ it('disables dependent settings when automatic updates are off', async () => {
   expect(view.find('自动下载更新').props.disabled).toBe(true)
 })
 
-it('walks check → download → install with progress and error states', async () => {
+it('shows update states only on the action button without the old status row', async () => {
   const view = mount(); await drain()
   expect(view.button().props.disabled).toBe(false)
+  expect(view.button().props['data-state']).toBe('idle')
+  expect(view.fillTransform()).toBe('scaleX(0)')
+  expect(view.cancelButton()).toBeUndefined()
+  expect(view.hasStatusRow()).toBe(false)
+
   await (view.button().props.onClick as () => Promise<void>)()
   expect(host.api.updater.check).toHaveBeenCalledOnce()
 
+  await view.emit({ status: 'checking' })
+  expect(view.button().children.map(node => node.text).join('')).toContain('检查中…')
+  expect(view.button().props.disabled).toBe(true)
+  expect(view.button().props['data-state']).toBe('checking')
+  expect(view.fillTransform()).toBe('scaleX(0)')
+  expect(view.cancelButton()).toBeUndefined()
+  expect(view.text()).not.toContain('正在检查更新…')
+  expect(view.hasStatusRow()).toBe(false)
+
   await view.emit({ status: 'available', version: '0.2.0' })
   expect(view.button().children.map(node => node.text).join('')).toContain('下载更新')
+  expect(view.button().props['data-state']).toBe('available')
+  expect(view.fillTransform()).toBe('scaleX(0)')
+  expect(view.cancelButton()).toBeUndefined()
+  expect(view.text()).not.toContain('发现新版本 v0.2.0')
+  expect(view.hasStatusRow()).toBe(false)
   await (view.button().props.onClick as () => Promise<void>)()
   expect(host.api.updater.download).toHaveBeenCalledOnce()
 
   await view.emit({ status: 'downloading', percent: 42 })
-  expect(view.text()).toContain('下载中 42%')
+  expect(view.button().children.map(node => node.text).join('')).toContain('下载中 42%')
+  expect(view.button().props['data-state']).toBe('downloading')
+  expect(view.fillTransform()).toBe('scaleX(0.42)')
+  expect(view.cancelButton()?.props['aria-label']).toBe('取消下载')
+  await (view.cancelButton()!.props.onClick as () => Promise<void>)()
+  expect(host.api.updater.cancel).toHaveBeenCalledOnce()
+  expect(view.text()).not.toContain('正在下载更新…')
   expect(view.button().props.disabled).toBe(true)
+  expect(view.hasStatusRow()).toBe(false)
 
   await view.emit({ status: 'downloaded', version: '0.2.0' })
   expect(view.button().children.map(node => node.text).join('')).toContain('立即安装')
+  expect(view.button().props['data-state']).toBe('downloaded')
+  expect(view.fillTransform()).toBe('scaleX(1)')
+  expect(view.cancelButton()).toBeUndefined()
+  expect(view.text()).not.toContain('新版本 v0.2.0 已就绪')
   expect(view.button().props.disabled).toBe(false)
   await (view.button().props.onClick as () => Promise<void>)()
   expect(host.api.updater.install).toHaveBeenCalledOnce()
 
+  await view.emit({ status: 'not-available' })
+  expect(view.button().children.map(node => node.text).join('')).toContain('检查更新')
+  expect(view.button().props['data-state']).toBe('not-available')
+  expect(view.fillTransform()).toBe('scaleX(0)')
+  expect(view.cancelButton()).toBeUndefined()
+  expect(view.text()).not.toContain('当前已是最新版本')
+  expect(view.hasStatusRow()).toBe(false)
   await view.emit(updaterErrorSnapshot('check', '网络不可用', { notify: true }))
   expect(view.text()).not.toContain('网络不可用')
   expect(view.button().children.map(node => node.text).join('')).toContain('重试检查')
+  expect(view.button().props['data-state']).toBe('error')
+  expect(view.fillTransform()).toBe('scaleX(0)')
+  expect(view.cancelButton()).toBeUndefined()
+  expect(view.hasStatusRow()).toBe(false)
   await view.emit(updaterErrorSnapshot('dev-mode', '当前为开发模式，无法检查更新'))
   expect(view.text()).not.toContain('当前为开发模式，无法检查更新')
   expect(view.text()).not.toContain('网络不可用')

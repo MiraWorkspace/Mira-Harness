@@ -164,6 +164,60 @@ describe('MiraAppUpdater', () => {
     expect(host.shell.openPath).toHaveBeenCalledTimes(2)
   })
 
+  it('maps low-level network and download errors before publishing snapshots', async () => {
+    const updater = new MiraAppUpdater(host.updater as any)
+    updater.reconfigure({ autoUpdateEnabled: true, autoDownloadEnabled: false })
+
+    host.updater.checkForUpdates.mockRejectedValueOnce(new Error('net::ERR_TIMED_OUT'))
+    const checked = await updater.check(true)
+    expect(checked).toMatchObject({ status: 'error', kind: 'check', retry: 'check', notify: true, message: '连接更新服务器超时，请检查网络后重试' })
+    expect(JSON.stringify(checked)).not.toContain('ERR_TIMED_OUT')
+
+    host.updater.checkForUpdates.mockImplementationOnce(async () => {
+      host.updater.emit('checking-for-update')
+      host.updater.emit('update-available', { version: '0.2.0' })
+      return {}
+    })
+    await updater.check(true)
+    host.updater.downloadUpdate.mockRejectedValueOnce(new Error('ERR_CHECKSUM_MISMATCH'))
+    await updater.download('manual')
+    expect(updater.getSnapshot()).toMatchObject({ status: 'error', kind: 'download', retry: 'download', notify: true, message: '更新包校验失败，请重新下载' })
+    expect(JSON.stringify(updater.getSnapshot())).not.toContain('ERR_CHECKSUM_MISMATCH')
+  })
+
+  it('cancels an active download and returns to available without publishing an error', async () => {
+    const updater = new MiraAppUpdater(host.updater as any)
+    updater.reconfigure({ autoUpdateEnabled: true, autoDownloadEnabled: false })
+    host.updater.checkForUpdates.mockImplementationOnce(async () => {
+      host.updater.emit('checking-for-update')
+      host.updater.emit('update-available', { version: '0.2.0', releaseNotes: 'release notes' })
+      return {}
+    })
+    await updater.check(true)
+
+    let token: { cancelled: boolean; on(event: string, listener: () => void): void } | undefined
+    host.updater.downloadUpdate.mockImplementationOnce((nextToken: typeof token) => {
+      token = nextToken
+      return new Promise((_resolve, reject) => {
+        nextToken!.on('cancel', () => reject(Object.assign(new Error('cancelled'), { name: 'CancellationError' })))
+      })
+    })
+
+    const downloading = updater.download('manual')
+    await Promise.resolve()
+    expect(updater.getSnapshot()).toEqual({ status: 'downloading', percent: 0 })
+
+    const canceled = updater.cancel()
+    expect(token?.cancelled).toBe(true)
+    expect(canceled).toEqual({ status: 'available', version: '0.2.0', releaseNotes: 'release notes' })
+    await downloading
+
+    host.updater.emit('download-progress', { percent: 90 })
+    host.updater.emit('update-downloaded', { version: '0.2.0', downloadedFile: '/tmp/Mira-0.2.0.dmg' })
+    expect(updater.getSnapshot()).toEqual({ status: 'available', version: '0.2.0', releaseNotes: 'release notes' })
+    expect(host.sent.some(item => (item as { status: string }).status === 'error')).toBe(false)
+  })
+
   it('cleans the downloaded installer after the new version starts', async () => {
     const temp = await mkdtemp(join(tmpdir(), 'mira-updater-test-'))
     const originalEnv = {

@@ -5,7 +5,7 @@
     </div>
     <div class="update-ready-toast__body">
       <p class="update-ready-toast__title">{{ error ? errorTitle : '新版本已就绪' }}</p>
-      <p class="update-ready-toast__desc">{{ error ? error.message : `v${version} 已下载完成，点击立即安装` }}</p>
+      <p class="update-ready-toast__desc">{{ error ? errorText : `v${version} 已下载完成，点击立即安装` }}</p>
     </div>
     <div class="update-ready-toast__actions">
       <button type="button" class="update-ready-toast__close" aria-label="关闭" @click="dismiss">×</button>
@@ -18,12 +18,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { getPlatformApi, getPreference } from '@/platform'
-import type { UpdaterErrorSnapshot, UpdaterSnapshot } from '@/config/appUpdater'
+import { updaterErrorMessage, type UpdaterErrorSnapshot, type UpdaterSnapshot } from '@/config/appUpdater'
 
 const version = ref('')
 const error = ref<UpdaterErrorSnapshot | null>(null)
 const autoUpdateEnabled = computed(() => getPreference<boolean>('autoUpdateEnabled', true) !== false)
 const errorTitle = computed(() => error.value?.kind === 'install' ? '安装更新失败' : error.value?.kind === 'download' ? '下载更新失败' : '检查更新失败')
+const errorText = computed(() => error.value ? updaterErrorMessage(error.value.kind, error.value.message) : '')
 const visible = computed(() => Boolean(error.value) || (Boolean(version.value) && autoUpdateEnabled.value))
 let removeEventListener: (() => void) | undefined
 
@@ -75,7 +76,7 @@ async function retry() {
 <style scoped lang="scss">
 .update-ready-toast {
   position: fixed;
-  right: 20px;
+  left: 20px;
   bottom: 20px;
   z-index: $z-modal;
   display: flex;
