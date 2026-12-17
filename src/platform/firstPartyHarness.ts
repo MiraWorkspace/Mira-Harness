@@ -81,6 +81,15 @@ function workspacePath(value: unknown, allowEmpty = false) {
   return path
 }
 
+function applicationPath(value: unknown) {
+  const path = string(value, '系统应用', 4096)
+  const absolute = path.startsWith('/')
+    || /^[a-zA-Z]:[\\/]/.test(path)
+    || /^\\\\[^\\/\s]+\\[^\\/\s]+/.test(path)
+  if (!absolute || /[\u0000-\u001f]/.test(path)) throw new Error('打开方式无效')
+  return path
+}
+
 function workspaceSearchQuery(value: unknown) {
   if (typeof value !== 'string' || value.length > 256 || /[\u0000-\u001f\u007f]/.test(value)) throw new Error('搜索关键词无效')
   return value
@@ -349,9 +358,7 @@ export function parseFirstPartyHarnessCall(method: string, raw: unknown) {
     case 'files.system-openers':
       return { method, ...workspaceScope(params), path: workspacePath(params.path) } as const
     case 'files.open-with': {
-      const applicationPath = string(params.applicationPath, '系统应用', 4096)
-      if (!applicationPath.startsWith('/') || applicationPath.includes('\0')) throw new Error('打开方式无效')
-      return { method, ...workspaceScope(params), path: workspacePath(params.path), applicationPath } as const
+      return { method, ...workspaceScope(params), path: workspacePath(params.path), applicationPath: applicationPath(params.applicationPath) } as const
     }
     case 'files.search':
       return { method, ...workspaceScope(params), query: workspaceSearchQuery(params.query), refresh: params.refresh === undefined ? false : boolean(params.refresh, '刷新状态') } as const

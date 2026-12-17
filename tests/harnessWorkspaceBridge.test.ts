@@ -79,6 +79,15 @@ describe('workspace editor and watch bridge boundaries', () => {
     await request('files.open-editor', { sessionId: 's', path: 'notes/a.md', editorId: 'mira-textedit', executable: '/bin/sh' })
     expect(invoke).toHaveBeenCalledExactlyOnceWith('grant', 'files.open-editor', { sessionId: 's', path: 'notes/a.md', editorId: 'mira-textedit' })
   })
+  it('accepts absolute macOS and Windows system application paths, but rejects relative or control-character paths', () => {
+    const base = { sessionId: 's', path: 'image.png' }
+    expect(parseFirstPartyHarnessCall('files.open-with', { ...base, applicationPath: '/Applications/Preview.app' })).toMatchObject({ applicationPath: '/Applications/Preview.app' })
+    expect(parseFirstPartyHarnessCall('files.open-with', { ...base, applicationPath: 'C:\\Program Files\\Viewer\\Viewer.exe' })).toMatchObject({ applicationPath: 'C:\\Program Files\\Viewer\\Viewer.exe' })
+    expect(parseFirstPartyHarnessCall('files.open-with', { ...base, applicationPath: '\\\\server\\share\\Viewer.exe' })).toMatchObject({ applicationPath: '\\\\server\\share\\Viewer.exe' })
+    for (const applicationPath of ['Viewer.exe', '../Viewer.exe', 'C:Viewer.exe', '\\Windows\\Viewer.exe', 'C:\\Program Files\\Viewer\\Viewer.exe\u0000']) {
+      expect(() => parseFirstPartyHarnessCall('files.open-with', { ...base, applicationPath })).toThrow(/打开方式|系统应用无效/)
+    }
+  })
   it.each([
     ['files.watch', { sessionId: 's', paths: [''] }],
     ['files.unwatch', { sessionId: 's', watchId: 'w' }],
