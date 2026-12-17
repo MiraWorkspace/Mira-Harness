@@ -195,6 +195,7 @@ export interface PlatformApi {
     getSnapshot(): Promise<import('../config/appUpdater').UpdaterSnapshot>
     check(): Promise<import('../config/appUpdater').UpdaterSnapshot>
     download(): Promise<void>
+    cancel(): Promise<import('../config/appUpdater').UpdaterSnapshot>
     install(): Promise<void>
     onEvent(listener: (snapshot: import('../config/appUpdater').UpdaterSnapshot) => void): () => void
   }

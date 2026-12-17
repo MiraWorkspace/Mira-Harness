@@ -6,7 +6,7 @@ import updater from 'electron-updater'
 import type { ResolvedUpdateFileInfo, UpdateDownloadedEvent, UpdateInfo } from 'electron-updater'
 import type { AppAdapter } from 'electron-updater/out/AppAdapter'
 import type { DownloadExecutorResult, DownloadUpdateOptions } from 'electron-updater/out/AppUpdater'
-import { UPDATER_EVENT_CHANNEL, resolveUpdaterPreferences, updaterErrorSnapshot, type UpdaterErrorKind, type UpdaterPreferences, type UpdaterSnapshot } from '../../src/config/appUpdater'
+import { UPDATER_EVENT_CHANNEL, resolveUpdaterPreferences, updaterErrorMessage, updaterErrorSnapshot, type UpdaterErrorKind, type UpdaterPreferences, type UpdaterSnapshot } from '../../src/config/appUpdater'
 import { miraWindows } from '../bootstrap/miraMainWindow'
 
 const UPDATER_CACHE_DIR = 'mira-harness-updater'
@@ -51,6 +51,10 @@ export class MiraAppUpdater {
   private intervalTimer: ReturnType<typeof setInterval> | undefined
   private cleanupRetryTimer: ReturnType<typeof setTimeout> | undefined
   private cancelDownload: (() => void) | undefined
+  private activeDownloadId: number | undefined
+  private downloadSequence = 0
+  private downloadCanceled = false
+  private availableSnapshot: Extract<UpdaterSnapshot, { status: 'available' }> | undefined
   private checkSource: 'manual' | 'auto' | null = null
   private downloadSource: 'manual' | 'auto' | null = null
   private installing = false
@@ -68,11 +72,12 @@ export class MiraAppUpdater {
     backend.on('update-available', (info: UpdateInfo) => {
       if (!this.acceptCheckEvent()) return
       this.updateVersion = info.version
-      this.publish({
+      this.availableSnapshot = {
         status: 'available',
         version: info.version,
         releaseNotes: typeof info.releaseNotes === 'string' ? info.releaseNotes : null,
-      })
+      }
+      this.publish(this.availableSnapshot)
       // 开启自动下载时，发现新版后直接后台下载，不再等待用户确认。
       if (this.preferences.enabled && this.preferences.autoDownload) {
         void this.download('auto')
@@ -80,10 +85,15 @@ export class MiraAppUpdater {
     })
     backend.on('update-not-available', () => {
       if (!this.acceptCheckEvent()) return
+      this.availableSnapshot = undefined
       this.publish({ status: 'not-available' })
     })
-    backend.on('download-progress', progress => this.publish({ status: 'downloading', percent: Math.round(progress.percent) }))
+    backend.on('download-progress', progress => {
+      if (this.downloadCanceled || this.downloadSource === null) return
+      this.publish({ status: 'downloading', percent: Math.round(progress.percent) })
+    })
     backend.on('update-downloaded', (info: UpdateDownloadedEvent) => {
+      if (this.downloadCanceled || (this.downloadSource === null && this.snapshot.status !== 'downloading')) return
       this.downloadSource = null
       this.updateVersion = info.version
       this.downloadedFile = info.downloadedFile
@@ -105,13 +115,14 @@ export class MiraAppUpdater {
     }
     if (!manual && !this.preferences.enabled) return this.snapshot
     if (this.snapshot.status === 'checking' || this.snapshot.status === 'downloading' || this.snapshot.status === 'downloaded') return this.snapshot
+    this.downloadCanceled = false
     this.checkSource = manual ? 'manual' : 'auto'
     this.publish({ status: 'checking' })
     try {
       await this.backend.checkForUpdates()
       return this.snapshot
     } catch (error) {
-      if (this.snapshot.status !== 'error') this.publish(updaterErrorSnapshot('check', errorMessage(error), { notify: manual }))
+      if (this.snapshot.status !== 'error') this.publish(updaterErrorSnapshot('check', updaterErrorMessage('check', error), { notify: manual }))
       return this.snapshot
     } finally {
       this.checkSource = null
@@ -123,6 +134,9 @@ export class MiraAppUpdater {
     if (this.snapshot.status !== 'available' && !canRetry) return
     if (source === 'auto' && (!this.preferences.enabled || !this.preferences.autoDownload)) return
     this.downloadSource = source
+    this.downloadCanceled = false
+    const downloadId = ++this.downloadSequence
+    this.activeDownloadId = downloadId
     this.publish({ status: 'downloading', percent: 0 })
     const token = new updater.CancellationToken()
     const cancel = () => token.cancel()
@@ -131,12 +145,27 @@ export class MiraAppUpdater {
       await this.backend.downloadUpdate(token)
     } catch (error) {
       if (!token.cancelled && this.snapshot.status !== 'error') {
-        this.publish(updaterErrorSnapshot('download', errorMessage(error), { notify: source === 'manual', version: this.updateVersion }))
+        this.publish(updaterErrorSnapshot('download', updaterErrorMessage('download', error), { notify: source === 'manual', version: this.updateVersion }))
       }
     } finally {
-      if (this.cancelDownload === cancel) this.cancelDownload = undefined
-      if (this.downloadSource === source) this.downloadSource = null
+      if (this.activeDownloadId === downloadId) {
+        this.cancelDownload = undefined
+        this.downloadSource = null
+        this.activeDownloadId = undefined
+      }
     }
+  }
+
+  cancel(): UpdaterSnapshot {
+    if (this.snapshot.status !== 'downloading') return this.snapshot
+    this.downloadCanceled = true
+    this.cancelDownload?.()
+    this.cancelDownload = undefined
+    this.downloadSource = null
+    this.activeDownloadId = undefined
+    const snapshot: UpdaterSnapshot = this.availableSnapshot ?? (this.updateVersion ? { status: 'available', version: this.updateVersion } : { status: 'idle' })
+    this.publish(snapshot)
+    return snapshot
   }
 
   async quitAndInstall(): Promise<void> {
@@ -152,7 +181,7 @@ export class MiraAppUpdater {
       const error = await shell.openPath(this.downloadedFile)
       if (error) throw new Error(error)
     } catch (error) {
-      this.publish(updaterErrorSnapshot('install', errorMessage(error, '安装更新失败，请重试'), { notify: true, version: this.updateVersion }))
+      this.publish(updaterErrorSnapshot('install', updaterErrorMessage('install', error), { notify: true, version: this.updateVersion }))
     } finally {
       this.installing = false
     }
@@ -168,9 +197,11 @@ export class MiraAppUpdater {
     this.intervalTimer = undefined
     if (!next.enabled) {
       if (this.downloadSource === 'auto') {
+        this.downloadCanceled = true
         this.cancelDownload?.()
         this.cancelDownload = undefined
         this.downloadSource = null
+        this.activeDownloadId = undefined
       }
       clearTimeout(this.startupTimer)
       this.startupTimer = undefined
@@ -204,11 +235,12 @@ export class MiraAppUpdater {
   }
 
   private handleError(error: unknown) {
+    if (this.downloadCanceled) return
     const manual = this.downloadSource === 'manual' || this.checkSource === 'manual' || this.installing
     if (!this.preferences.enabled && !manual) return
     const kind: UpdaterErrorKind = this.downloadSource !== null ? 'download' : this.installing ? 'install' : 'check'
     if (this.installing) this.installing = false
-    this.publish(updaterErrorSnapshot(kind, errorMessage(error), { notify: manual, version: kind === 'check' ? undefined : this.updateVersion }))
+    this.publish(updaterErrorSnapshot(kind, updaterErrorMessage(kind, error), { notify: manual, version: kind === 'check' ? undefined : this.updateVersion }))
   }
 
   private publish(snapshot: UpdaterSnapshot) {
@@ -309,9 +341,4 @@ function getUpdaterCacheRoot() {
       ? join(homedir(), 'Library', 'Caches')
       : process.env.XDG_CACHE_HOME || join(homedir(), '.cache')
   return join(base, UPDATER_CACHE_DIR)
-}
-
-function errorMessage(error: unknown, fallback?: string): string {
-  const message = error instanceof Error ? error.message : String(error ?? '')
-  return message || fallback || '更新失败，请稍后重试'
 }

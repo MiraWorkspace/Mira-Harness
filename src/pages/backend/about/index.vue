@@ -15,15 +15,14 @@
             <p>你的 AI 创作伙伴</p>
             <span class="about-version" aria-label="当前版本">v{{ appVersion }}</span>
           </div>
-          <button type="button" class="about-action about-update" :disabled="updateButtonDisabled" :aria-label="updateButtonLabel" @click="handleUpdateAction">
-            <AppIcon v-if="snapshot.status === 'checking'" name="lucide:loader-circle" class="is-spinning" size="16" />
-            <span>{{ updateButtonLabel }}</span>
-          </button>
-        </div>
-        <div v-if="updateStatusText || snapshot.status === 'downloading'" class="about-update-status" role="status">
-          <el-progress v-if="snapshot.status === 'downloading'" class="about-download-progress" :percentage="snapshot.percent" :show-text="false" :stroke-width="4" />
-          <span>{{ updateStatusText }}</span>
-          <span v-if="snapshot.status === 'downloading'" class="about-download-percent">{{ snapshot.percent }}%</span>
+          <div class="about-update-actions" :data-state="snapshot.status" role="group" aria-label="更新操作">
+            <button type="button" class="about-action about-update" :data-state="snapshot.status" :disabled="updateButtonDisabled" :aria-label="updateButtonLabel" @click="handleUpdateAction">
+              <span class="about-update__fill" :style="{ transform: `scaleX(${updateProgress / 100})` }" aria-hidden="true" />
+              <AppIcon v-if="snapshot.status === 'checking'" name="lucide:loader-circle" class="is-spinning" size="16" />
+              <span class="about-update__label">{{ updateButtonLabel }}</span>
+            </button>
+            <button v-if="snapshot.status === 'downloading'" type="button" class="about-update-cancel" aria-label="取消下载" title="取消下载" @click="handleCancelUpdate">取消</button>
+          </div>
         </div>
         <div class="about-setting-row">
           <div class="about-setting-copy">
@@ -105,23 +104,18 @@ const onOffOptions = [
 const intervalOptions = UPDATE_CHECK_INTERVALS.map(interval => ({ label: interval.label, value: interval.value }))
 let removeEventListener: (() => void) | undefined
 
-const updateStatusText = computed(() => {
-  switch (snapshot.value.status) {
-    case 'checking': return '正在检查更新…'
-    case 'available': return `发现新版本 v${snapshot.value.version}`
-    case 'downloading': return '正在下载更新…'
-    case 'downloaded': return `新版本 v${snapshot.value.version} 已就绪`
-    case 'not-available': return '当前已是最新版本'
-    case 'error': return ''
-    default: return ''
-  }
+const updateProgress = computed(() => {
+  if (snapshot.value.status === 'downloaded') return 100
+  if (snapshot.value.status !== 'downloading') return 0
+  const percent = Number.isFinite(snapshot.value.percent) ? snapshot.value.percent : 0
+  return Math.min(100, Math.max(0, Math.round(percent)))
 })
 
 const updateButtonLabel = computed(() => {
   switch (snapshot.value.status) {
     case 'checking': return '检查中…'
     case 'available': return '下载更新'
-    case 'downloading': return `下载中 ${snapshot.value.percent}%`
+    case 'downloading': return `下载中 ${updateProgress.value}%`
     case 'downloaded': return '立即安装'
     case 'not-available': return '检查更新'
     case 'error':
@@ -169,6 +163,12 @@ async function handleUpdateAction() {
   }
 }
 
+async function handleCancelUpdate() {
+  const api = getPlatformApi()
+  if (!api) return
+  await api.updater.cancel()
+}
+
 async function setAutoUpdateEnabled(value: boolean | string | number) {
   const enabled = value === true || value === 'on'
   autoUpdateEnabled.value = enabled
@@ -203,9 +203,6 @@ async function setCheckInterval(value: string | number | boolean) {
 .about-name h2 { margin: 0; color: var(--cp-text); font-size: 24px; font-weight: 600; line-height: 1.25; letter-spacing: -0.02em; }
 .about-name p { margin: 5px 0 8px; color: var(--cp-text-secondary); line-height: 1.5; }
 .about-version { display: inline-block; padding: 2px 7px; border: 1px solid var(--cp-border); border-radius: 6px; background: var(--cp-bg-elevated); color: var(--cp-text-secondary); font-size: var(--settings-text-small); font-variant-numeric: tabular-nums; line-height: 1.3; }
-.about-update-status { display: flex; align-items: center; gap: 10px; min-height: 40px; color: var(--cp-text-secondary); font-size: var(--settings-text-small); }
-.about-download-progress { flex: 1; max-width: 180px; }
-.about-download-percent { font-variant-numeric: tabular-nums; }
 .about-setting-row { display: flex; align-items: center; justify-content: space-between; min-height: 56px; border-top: 1px solid var(--cp-border-light); }
 .about-setting-copy { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
 .about-setting-label { color: var(--cp-text); font-size: var(--settings-text-base); line-height: 1.4; }
@@ -262,13 +259,146 @@ async function setCheckInterval(value: string | number | boolean) {
 .about-resource-row { display: flex; align-items: center; gap: 12px; min-height: 60px; border-bottom: 1px solid var(--cp-border-light); }
 .about-resource-row:last-child { border-bottom: 0; }
 .about-resource-row > .app-icon { flex-shrink: 0; color: var(--cp-text-secondary); }
-.about-resource-row > .about-action, .about-resource-row > .el-button, .about-update { margin-left: auto; }
+.about-resource-row > .about-action, .about-resource-row > .el-button, .about-update-actions { margin-left: auto; }
 .about-action { box-sizing: border-box; display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; min-width: 56px; height: 32px; padding: 0 12px; border: 1px solid var(--cp-border); border-radius: var(--el-border-radius-base); background: transparent; color: var(--cp-text); font-family: inherit; font-size: var(--settings-text-base); line-height: 1; text-decoration: none; cursor: pointer; transition: color 150ms ease-out, border-color 150ms ease-out, background-color 150ms ease-out; }
 .about-action:hover { border-color: var(--cp-primary-light); background: var(--cp-primary-lighter); color: var(--cp-primary); }
 .about-action:disabled { cursor: not-allowed; opacity: 0.6; }
+.about-update-actions {
+  --about-update-sheen: 0.42;
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  width: 142px;
+  height: 32px;
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid var(--cp-border);
+  border-radius: var(--el-border-radius-base);
+  background: var(--cp-bg-elevated);
+  color: var(--cp-text);
+  font-variant-numeric: tabular-nums;
+  transition: color 150ms ease-out, border-color 150ms ease-out, background-color 150ms ease-out, box-shadow 150ms ease-out;
+}
+:global([data-theme='dark'] .about-update-actions) { --about-update-sheen: 0.2; }
+.about-update-actions[data-state='available']:hover,
+.about-update-actions[data-state='downloaded']:hover {
+  border-color: color-mix(in srgb, var(--cp-primary) 46%, var(--cp-border));
+  background: color-mix(in srgb, var(--cp-primary) 5%, var(--cp-bg-elevated));
+  color: color-mix(in srgb, var(--cp-primary) 78%, var(--cp-text));
+}
+.about-update-actions[data-state='downloading'] {
+  border-color: color-mix(in srgb, var(--cp-primary) 34%, var(--cp-border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cp-primary) 7%, transparent);
+}
+.about-update-actions[data-state='downloaded'] {
+  border-color: color-mix(in srgb, var(--cp-primary) 58%, var(--cp-border));
+  background: color-mix(in srgb, var(--cp-primary) 12%, var(--cp-bg-elevated));
+  color: color-mix(in srgb, var(--cp-primary) 72%, var(--cp-text));
+}
+.about-update-actions[data-state='downloaded']:hover {
+  border-color: color-mix(in srgb, var(--cp-primary) 72%, var(--cp-border));
+  background: color-mix(in srgb, var(--cp-primary) 16%, var(--cp-bg-elevated));
+  color: color-mix(in srgb, var(--cp-primary) 82%, var(--cp-text));
+}
+.about-update-actions[data-state='error'] {
+  border-color: color-mix(in srgb, var(--cp-danger) 42%, var(--cp-border));
+  color: var(--cp-danger);
+}
+.about-update-actions[data-state='error']:hover {
+  border-color: color-mix(in srgb, var(--cp-danger) 62%, var(--cp-border));
+  background: color-mix(in srgb, var(--cp-danger) 7%, var(--cp-bg-elevated));
+  color: var(--cp-danger);
+}
+.about-update-actions .about-update {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  margin-left: 0;
+  padding: 0 12px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  cursor: default;
+}
+.about-update-actions[data-state='available'] .about-update,
+.about-update-actions[data-state='downloaded'] .about-update,
+.about-update-actions[data-state='error'] .about-update { cursor: pointer; }
+.about-update-actions[data-state='downloading'] .about-update { padding: 0 8px; }
+.about-update-actions[data-state='downloading'] .about-update:disabled { opacity: 1; }
+.about-update-cancel {
+  display: inline-flex;
+  flex: none;
+  width: 36px;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid color-mix(in srgb, var(--cp-primary) 22%, var(--cp-border));
+  border-radius: 0;
+  background: transparent;
+  color: var(--cp-text-secondary);
+  font-family: inherit;
+  font-size: var(--settings-text-small);
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.about-update-cancel:hover { background: var(--cp-bg-hover); color: var(--cp-text); }
+.about-update-cancel:focus-visible { outline: 2px solid var(--cp-primary); outline-offset: -3px; }
+.about-update-actions:has(:focus-visible) { outline: 2px solid var(--cp-primary); outline-offset: 2px; }
+.about-update__fill {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  transform: scaleX(0);
+  transform-origin: left center;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--cp-primary) 26%, transparent), color-mix(in srgb, var(--cp-primary) 13%, transparent));
+  transition: transform 300ms cubic-bezier(0.22, 0.7, 0.25, 1), background 180ms ease;
+}
+.about-update-actions[data-state='downloaded'] .about-update__fill { background: color-mix(in srgb, var(--cp-primary) 16%, transparent); }
+.about-update-actions[data-state='downloading'] .about-update__fill::before {
+  content: "";
+  position: absolute;
+  top: 1px;
+  right: -1px;
+  bottom: 1px;
+  width: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--cp-primary) 84%, transparent);
+  box-shadow: 0 0 11px 2px color-mix(in srgb, var(--cp-primary) 48%, transparent);
+  animation: about-update-edge-pulse 1.25s ease-in-out infinite alternate;
+}
+.about-update-actions[data-state='downloading'] .about-update__fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(108deg, transparent 28%, rgb(255 255 255 / var(--about-update-sheen)) 47%, transparent 66%);
+  background-size: 220% 100%;
+  animation: about-update-sheen 1.7s linear infinite;
+}
+.about-update__label { position: relative; z-index: 1; white-space: nowrap; }
+.about-update-actions .about-update > .app-icon { position: relative; z-index: 1; }
 .about-update .is-spinning { animation: about-update-spin 1s linear infinite; }
+@keyframes about-update-sheen {
+  from { transform: translateX(-120%); }
+  to { transform: translateX(120%); }
+}
+@keyframes about-update-edge-pulse {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
 @keyframes about-update-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .about-update .is-spinning { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .about-update-actions, .about-update-actions .about-update, .about-update__fill, .about-update-cancel { transition: none; }
+  .about-update .is-spinning,
+  .about-update-actions[data-state='downloading'] .about-update__fill::before,
+  .about-update-actions[data-state='downloading'] .about-update__fill::after { animation: none; }
+}
 .about-action:focus-visible, .about-repository:focus-visible { outline: 2px solid var(--cp-primary); outline-offset: 2px; }
 .about-credit { margin: 0; color: var(--cp-text-secondary); font-size: var(--settings-text-small); line-height: 1.6; text-align: center; }
 .payment-code { display: flex; justify-content: center; }

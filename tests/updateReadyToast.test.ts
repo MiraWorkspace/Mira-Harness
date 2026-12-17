@@ -79,3 +79,11 @@ it('replaces the ready prompt with one retryable error toast for manual failures
   await view.emit(updaterErrorSnapshot('dev-mode', '当前为开发模式，无法检查更新'))
   expect(view.toast()?.textContent).toContain('当前为开发模式，无法检查更新')
 })
+
+it('shows a readable Chinese message instead of a raw network error code', async () => {
+  const view = await mount({ status: 'idle' })
+  await view.emit(updaterErrorSnapshot('check', 'net::ERR_TIMED_OUT', { notify: true }))
+  expect(view.toast()?.textContent).toContain('检查更新失败')
+  expect(view.toast()?.textContent).toContain('连接更新服务器超时，请检查网络后重试')
+  expect(view.toast()?.textContent).not.toContain('net::ERR_TIMED_OUT')
+})
