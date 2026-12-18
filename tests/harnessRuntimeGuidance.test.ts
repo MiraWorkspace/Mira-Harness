@@ -179,6 +179,7 @@ describe('real installed Agent turn-boundary guidance', () => {
     writeFileSync(join(directory, 'SKILL.md'), '# Research\n\nMIRA_EXPLICIT_RESEARCH_INSTRUCTIONS')
     fixture.database.skills.saveSettings({ directories: [join(fixture.root, 'skills')] })
     const skill = fixture.database.skills.list()[0], text = `Quoted conversation: [$Research](mira-skill:${skill.id})`
+    fixture.database.skills.setEnabled(skill.id, false)
     expect(fixture.runtime.submitMessage(fixture.sender, fixture.sessionId, 'skill-invalid', text, [], fixture.selection, false, { skillIds: [skill.id] })).toMatchObject({ retryRequired: true, reason: 'skill-unavailable' })
     expect(fixture.runtime.getMessageQueue(fixture.sessionId).items).toEqual([])
     fixture.database.skills.setEnabled(skill.id, true)

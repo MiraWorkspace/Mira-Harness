@@ -22,7 +22,8 @@ function setup(props: Record<string, unknown> = {}) {
 describe('provider model menu', () => {
   it('groups available models under their provider and puts inheritance in the footer', () => {
     const view = setup()
-    expect(view.text()).toContain('供应商 A'); expect(view.text()).toContain('视觉')
+    expect(view.text()).toContain('供应商 A'); expect(view.text()).not.toContain('视觉'); expect(view.text()).not.toContain('API')
+    expect(view.nodes().filter(node => node.type === 'small')).toHaveLength(0)
     expect(view.nodes().filter(node => node.type === 'ElDropdownItem').map(node => node.props.command)).toEqual(['one', JSON.stringify(['one', 'vision-model']), 'inherit'])
     view.choose('one'); expect(view.change).not.toHaveBeenCalled()
     view.choose(JSON.stringify(['one', 'vision-model'])); expect(view.change).toHaveBeenCalledExactlyOnceWith(JSON.stringify(['one', 'vision-model']))

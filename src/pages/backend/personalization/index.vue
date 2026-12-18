@@ -6,7 +6,7 @@
       <div class="settings-list">
         <div class="settings-row">
           <div class="settings-row__copy"><span class="settings-row__label">启用记忆</span><span class="settings-row__hint">自动提炼长期事实，并在每次对话时从本地记忆文件载入相关内容</span></div>
-          <el-switch v-model="memoryEnabled" :disabled="loading || Boolean(loadError) || memoryResetting" :loading="memorySaving" aria-label="启用记忆" @change="setMemoryEnabled" />
+          <el-segmented class="settings-segmented" :class="{ 'is-locked': memoryToggleDisabled }" :model-value="memoryEnabled ? 'on' : 'off'" :disabled="memoryToggleDisabled" :options="onOffOptions" aria-label="启用记忆" @update:model-value="setMemoryEnabled" />
         </div>
         <div class="settings-row">
           <div class="settings-row__copy"><span class="settings-row__label">删除 Mira 记忆</span><span class="settings-row__hint">删除本地保存的全部全局记忆</span></div>
@@ -81,6 +81,11 @@ const memoryEnabled = ref(false)
 const memoryPath = ref('')
 const memorySaving = ref(false)
 const memoryResetting = ref(false)
+const memoryToggleDisabled = computed(() => loading.value || Boolean(loadError.value) || memorySaving.value || memoryResetting.value)
+const onOffOptions = [
+  { label: '关闭', value: 'off' },
+  { label: '开启', value: 'on' },
+]
 const assistantTone = computed<AssistantTone>(() => normalizeAssistantTone(getPreference<unknown>('assistantTone', DEFAULT_ASSISTANT_TONE)))
 const toneOptions: Array<{ value: AssistantTone, label: string, description: string }> = [
   { value: 'default', label: '默认', description: '自然回应，不强调特定风格。' },
@@ -120,14 +125,15 @@ async function revealMemoryFile() {
   } catch (error) { ElMessage.error(error instanceof Error ? error.message : '打开文件位置失败') }
 }
 
-async function setMemoryEnabled(value: boolean) {
+async function setMemoryEnabled(value: boolean | string | number) {
   const api = getPlatformApi()
   if (!api || loading.value || loadError.value || memorySaving.value || memoryResetting.value) return
+  const enabled = value === true || value === 'on'
   memorySaving.value = true
   try {
-    memoryEnabled.value = await api.setHarnessMemoryEnabled(value)
+    memoryEnabled.value = await api.setHarnessMemoryEnabled(enabled)
   } catch (error) {
-    memoryEnabled.value = !value
+    memoryEnabled.value = !enabled
     ElMessage.error(error instanceof Error ? error.message : '记忆设置保存失败')
   } finally {
     memorySaving.value = false

@@ -20,14 +20,14 @@
             <span class="settings-row__label">Chrome 硬件加速</span>
             <span class="settings-row__hint">关闭后可规避部分显卡或驱动导致的白屏、闪退、渲染异常。修改后需重启应用生效。</span>
           </div>
-          <el-switch :disabled="Boolean(saving)" :model-value="hardwareAcceleration" aria-label="Chrome 硬件加速" @update:model-value="setHardwareAcceleration" />
+          <el-segmented class="settings-segmented" :class="{ 'is-locked': Boolean(saving) }" :disabled="Boolean(saving)" :model-value="hardwareAcceleration ? 'on' : 'off'" :options="onOffOptions" aria-label="Chrome 硬件加速" @update:model-value="setHardwareAcceleration" />
         </div>
         <div class="settings-row">
           <div class="settings-row__copy">
             <span class="settings-row__label">保持电脑运行</span>
             <span class="settings-row__hint">打开后阻止系统因空闲进入休眠（仍可手动睡眠/合盖休眠）。桌面端全局生效。</span>
           </div>
-          <el-switch :disabled="Boolean(saving)" :model-value="keepComputerAwake" aria-label="保持电脑运行" @update:model-value="setKeepComputerAwake" />
+          <el-segmented class="settings-segmented" :class="{ 'is-locked': Boolean(saving) }" :disabled="Boolean(saving)" :model-value="keepComputerAwake ? 'on' : 'off'" :options="onOffOptions" aria-label="保持电脑运行" @update:model-value="setKeepComputerAwake" />
         </div>
       </div>
     </section>
@@ -50,25 +50,21 @@
             <span class="settings-row__label">轮次完成通知</span>
             <span class="settings-row__hint">设置 Mira 完成一轮回复后何时提醒你。</span>
           </div>
-          <el-select class="language-picker" :disabled="notificationsDisabled" :model-value="notificationSettings.completion" aria-label="轮次完成通知" @update:model-value="setNotificationSetting('completion', $event)">
-            <el-option label="从不" value="never" />
-            <el-option label="仅在未聚焦时" value="unfocused" />
-            <el-option label="始终" value="always" />
-          </el-select>
+          <el-segmented class="settings-segmented" :class="{ 'is-locked': Boolean(notificationsDisabled) }" :disabled="notificationsDisabled" :model-value="notificationSettings.completion" :options="completionOptions" aria-label="轮次完成通知" @update:model-value="setNotificationCompletion" />
         </div>
         <div class="settings-row">
           <div class="settings-row__copy">
             <span class="settings-row__label">启用权限通知</span>
             <span class="settings-row__hint">在操作需要授权或方案需要确认时显示提醒。</span>
           </div>
-          <el-switch :disabled="notificationsDisabled" :model-value="notificationSettings.permissions" aria-label="启用权限通知" @update:model-value="setNotificationSetting('permissions', $event)" />
+          <el-segmented class="settings-segmented" :class="{ 'is-locked': Boolean(notificationsDisabled) }" :disabled="notificationsDisabled" :model-value="notificationSettings.permissions ? 'on' : 'off'" :options="onOffOptions" aria-label="启用权限通知" @update:model-value="setNotificationToggle('permissions', $event)" />
         </div>
         <div class="settings-row">
           <div class="settings-row__copy">
             <span class="settings-row__label">启用问题通知</span>
             <span class="settings-row__hint">在需要回答问题才能继续时显示提醒。</span>
           </div>
-          <el-switch :disabled="notificationsDisabled" :model-value="notificationSettings.questions" aria-label="启用问题通知" @update:model-value="setNotificationSetting('questions', $event)" />
+          <el-segmented class="settings-segmented" :class="{ 'is-locked': Boolean(notificationsDisabled) }" :disabled="notificationsDisabled" :model-value="notificationSettings.questions ? 'on' : 'off'" :options="onOffOptions" aria-label="启用问题通知" @update:model-value="setNotificationToggle('questions', $event)" />
         </div>
         <div class="settings-row">
           <div class="settings-row__copy">
@@ -90,20 +86,14 @@
             <span class="settings-row__label">启动时</span>
             <span class="settings-row__hint">选择应用启动时的窗口状态，下次启动生效。</span>
           </div>
-          <el-select class="language-picker" :disabled="Boolean(saving)" :model-value="startupWindowBehavior" aria-label="启动时" @update:model-value="setStartupWindowBehavior">
-            <el-option label="窗口最大化" value="maximized" />
-            <el-option label="保持上次" value="restore" />
-          </el-select>
+          <el-segmented class="settings-segmented" :class="{ 'is-locked': Boolean(saving) }" :disabled="Boolean(saving)" :model-value="startupWindowBehavior" :options="startupWindowOptions" aria-label="启动时" @update:model-value="setStartupWindowBehavior" />
         </div>
         <div class="settings-row">
           <div class="settings-row__copy">
             <span class="settings-row__label">关闭窗口时</span>
             <span class="settings-row__hint">选择点击关闭按钮后，Mira 是继续在后台运行还是直接退出。</span>
           </div>
-          <el-radio-group class="window-behavior-picker" :disabled="Boolean(saving)" :model-value="closeWindowBehavior" aria-label="关闭窗口时" @change="setCloseWindowBehavior">
-            <el-radio-button value="background">保持后台运行</el-radio-button>
-            <el-radio-button value="quit">退出Mira</el-radio-button>
-          </el-radio-group>
+          <el-segmented class="settings-segmented" :class="{ 'is-locked': Boolean(saving) }" :disabled="Boolean(saving)" :model-value="closeWindowBehavior" :options="closeWindowOptions" aria-label="关闭窗口时" @update:model-value="setCloseWindowBehavior" />
         </div>
       </div>
     </section>
@@ -133,6 +123,23 @@ onMounted(async () => {
 const notificationStatus = ref<DesktopNotificationStatus>()
 const notificationError = ref('')
 const openingNotificationSettings = ref(false)
+const onOffOptions = [
+  { label: '关闭', value: 'off' },
+  { label: '开启', value: 'on' },
+]
+const closeWindowOptions = [
+  { label: '保持后台运行', value: 'background' },
+  { label: '退出 Mira', value: 'quit' },
+]
+const startupWindowOptions = [
+  { label: '窗口最大化', value: 'maximized' },
+  { label: '保持上次', value: 'restore' },
+]
+const completionOptions = [
+  { label: '从不', value: 'never' },
+  { label: '仅在未聚焦时', value: 'unfocused' },
+  { label: '始终', value: 'always' },
+]
 const notificationSettings = computed(() => readDesktopNotifications(getPreference(DESKTOP_NOTIFICATIONS_KEY, undefined)))
 const notificationsDisabled = computed(() => Boolean(saving.value) || notificationStatus.value?.supported === false)
 async function refreshNotificationStatus() {
@@ -144,6 +151,13 @@ async function refreshNotificationStatus() {
 function setNotificationSetting<K extends keyof DesktopNotifications>(key: K, value: DesktopNotifications[K]) {
   void save(DESKTOP_NOTIFICATIONS_KEY, { ...notificationSettings.value, [key]: value })
 }
+function setNotificationCompletion(value: boolean | string | number) {
+  const completion: DesktopNotifications['completion'] = value === 'never' || value === 'always' ? value : 'unfocused'
+  setNotificationSetting('completion', completion)
+}
+function setNotificationToggle(key: 'permissions' | 'questions', value: boolean | string | number) {
+  setNotificationSetting(key, value === true || value === 'on')
+}
 async function openNotificationSettings() {
   openingNotificationSettings.value = true
   try { await getPlatformApi()?.openNotificationSettings() }
@@ -154,12 +168,18 @@ onMounted(() => { void refreshNotificationStatus(); window.addEventListener('foc
 onUnmounted(() => window.removeEventListener('focus', refreshNotificationStatus))
 const hardwareAcceleration = computed(() => getPreference<boolean>('desktopChromiumHardwareAccelerationEnabled', true) !== false)
 const keepComputerAwake = computed(() => getPreference<boolean>('keepComputerAwake', false) === true)
-function setHardwareAcceleration(value: boolean) { void save('desktopChromiumHardwareAccelerationEnabled', value) }
-function setKeepComputerAwake(value: boolean) { void save('keepComputerAwake', value) }
+function setHardwareAcceleration(value: boolean | string | number) { void save('desktopChromiumHardwareAccelerationEnabled', value === true || value === 'on') }
+function setKeepComputerAwake(value: boolean | string | number) { void save('keepComputerAwake', value === true || value === 'on') }
 const startupWindowBehavior = computed(() => getPreference<string>('startupWindowBehavior', 'maximized') === 'restore' ? 'restore' : 'maximized')
-function setStartupWindowBehavior(value: string) { void save('startupWindowBehavior', value) }
+function setStartupWindowBehavior(value: boolean | string | number) {
+  const behavior = value === 'restore' ? 'restore' : 'maximized'
+  void save('startupWindowBehavior', behavior)
+}
 const closeWindowBehavior = computed<CloseWindowBehavior>(() => getPreference<CloseWindowBehavior>('closeWindowBehavior', 'background') === 'quit' ? 'quit' : 'background')
-function setCloseWindowBehavior(value: CloseWindowBehavior) { void save('closeWindowBehavior', value) }
+function setCloseWindowBehavior(value: boolean | string | number) {
+  const behavior: CloseWindowBehavior = value === 'quit' ? 'quit' : 'background'
+  void save('closeWindowBehavior', behavior)
+}
 onBeforeRouteLeave(() => !saving.value)
 </script>
 
@@ -171,7 +191,6 @@ onBeforeRouteLeave(() => !saving.value)
 
 .settings-list { overflow: hidden; border: 1px solid var(--cp-border-light); border-radius: var(--cp-radius-md); }
 .settings-list .settings-row { padding-right: 16px; padding-left: 16px; }
-.window-behavior-picker :deep(.el-radio-button) { --el-radio-button-checked-bg-color: var(--cp-primary); --el-radio-button-checked-text-color: var(--cp-primary-contrast); --el-radio-button-checked-border-color: var(--cp-primary); }
 .settings-row {
   display: flex;
   align-items: center;
@@ -188,6 +207,6 @@ onBeforeRouteLeave(() => !saving.value)
 
 @media (max-width: 640px) {
   .settings-row { align-items: flex-start; }
-  .settings-row :deep(.el-switch) { margin-top: 5px; flex: 0 0 auto; }
+  .settings-row :deep(.settings-segmented) { margin-top: 5px; }
 }
 </style>

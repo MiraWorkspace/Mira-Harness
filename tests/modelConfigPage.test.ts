@@ -31,7 +31,7 @@ Object.assign(AiBrandIcon, withVueClientRender(AiBrandIcon, new URL('../src/comp
 const ActualPage = withVueClientRender(Page, new URL('../src/pages/backend/modelConfig/index.vue', import.meta.url))
 Object.assign(ActualPage, { directives: { loading: {} } })
 const passthrough = (tag: string) => defineComponent({ inheritAttrs: false, setup: (_, { attrs, slots }) => () => h(tag, attrs, [slots.default?.(), slots.footer?.()]) })
-const components = Object.fromEntries(['ElButton', 'ElButtonGroup', 'ElInput', 'ElSwitch', 'ElSelect', 'ElOption', 'ElDropdownMenu', 'ElDropdownItem', 'ElTooltip', 'AppIcon'].map(name => [name, passthrough(name)]))
+const components = Object.fromEntries(['ElButton', 'ElButtonGroup', 'ElInput', 'ElSwitch', 'ElSegmented', 'ElSelect', 'ElOption', 'ElDropdownMenu', 'ElDropdownItem', 'ElTooltip', 'AppIcon'].map(name => [name, passthrough(name)]))
 Object.assign(components, {
   ElPopover: defineComponent({ props: ['visible'], emits: ['update:visible'], setup: (props, { slots, emit }) => () => h('popover', {}, [h('button', { 'aria-label': '打开头像选择器', onClick: () => emit('update:visible', !props.visible) }, slots.reference?.()), props.visible ? slots.default?.() : null]) }),
   ElDialog: defineComponent({ props: ['modelValue', 'title'], setup: (props, { slots }) => () => props.modelValue ? h('dialog', { title: props.title }, [slots.default?.(), slots.footer?.()]) : null }),
@@ -320,16 +320,25 @@ describe('two-level model service tree', () => {
     expect(view.all().some(node => node.type === 'span' && text(node) === '手动模型' && node.props.title === 'manual-model')).toBe(true)
     expect(host.api.lookupModelMetadata).not.toHaveBeenCalled()
   })
-  it('enables previously disabled models while keeping the instance switch independent and preserving model settings', async () => {
+  it('enables previously disabled models while keeping the provider toggle independent and preserving model settings', async () => {
     store.save({ ...original, enabled: false, models: [{ ...model, enabled: false }] })
     const view = setup(); await drain()
-    expect(view.all().filter(node => node.type === 'ElSwitch')).toHaveLength(1)
-    expect(view.find(node => node.type === 'ElSwitch').props['aria-label']).toBe('启用服务商')
+    expect(view.all().filter(node => node.type === 'ElSwitch')).toHaveLength(0)
+    const providerToggle = view.find(node => node.type === 'ElSegmented' && node.props['aria-label'] === '启用服务商')
+    expect(providerToggle.props['model-value']).toBe('off')
+    expect(providerToggle.props.options).toEqual([
+      { label: '停用', value: 'off' },
+      { label: '启用', value: 'on' },
+    ])
     expect(view.all().some(node => node.props.class === 'mrow__logo')).toBe(true)
     expect(view.all().some(node => node.props.class === 'mrow__model')).toBe(false)
     await new Promise(resolve => setTimeout(resolve, 300)); await drain()
     expect(store.get('default')?.models).toEqual([model])
     expect(store.get('default')?.enabled).toBe(false)
+    await view.change('启用服务商', 'on')
+    await new Promise(resolve => setTimeout(resolve, 300)); await drain()
+    expect(view.find(node => node.type === 'ElSegmented' && node.props['aria-label'] === '启用服务商').props['model-value']).toBe('on')
+    expect(store.get('default')?.enabled).toBe(true)
   })
 
   it('adds and removes synchronized models directly and clears all instance models without losing remaining metadata', async () => {

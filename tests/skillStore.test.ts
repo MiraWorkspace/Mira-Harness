@@ -28,16 +28,42 @@ describe('SkillStore', () => {
     expect(parsed.error).not.toContain('private-secret')
   })
 
-  it('scans configured directories and resolves only enabled session selections', () => {
+  it('enables discovered skills by default and resolves only enabled session selections', () => {
     const directory = mkdtempSync(join(tmpdir(), 'mira-skills-')); directories.push(directory)
     const paths = new MiraPaths(directory).ensure(); const skillDirectory = join(directory, 'shared', 'review'); mkdirSync(skillDirectory, { recursive: true })
     writeFileSync(join(skillDirectory, 'SKILL.md'), '# Code review\n\nFind real regressions.', 'utf8')
     const store = new SkillStore(paths); store.saveSettings({ directories: [join(directory, 'shared')] })
     const skill = store.list()[0]
-    expect(skill.enabled).toBe(false)
+    expect(skill.enabled).toBe(true)
+    expect(store.resolve([skill.id]).map(item => item.name)).toEqual(['Code review'])
+    store.setEnabled(skill.id, false)
+    expect(store.resolve([skill.id])).toEqual([])
+    expect(new SkillStore(paths).list()[0].enabled).toBe(false)
     store.setEnabled(skill.id, true)
     expect(store.resolve([skill.id]).map(item => item.name)).toEqual(['Code review'])
     expect(store.resolve([])).toEqual([])
+  })
+
+  it('keeps explicit disables while newly discovered skills default to enabled', () => {
+    const home = mkdtempSync(join(tmpdir(), 'mira-skill-defaults-')); directories.push(home)
+    const paths = new MiraPaths(home).ensure(), config = { directories: [paths.skills], enabledIds: [] }
+    mkdirSync(join(paths.sharedSkills, 'existing'), { recursive: true })
+    writeFileSync(join(paths.sharedSkills, 'existing', 'SKILL.md'), '# Existing\n\nAlready downloaded by another agent.', 'utf8')
+    writeFileSync(paths.skillSettings(), JSON.stringify(config), 'utf8')
+    const store = new SkillStore(paths)
+    const existing = store.list()[0]
+    expect(existing.enabled).toBe(true)
+
+    store.setEnabled(existing.id, false)
+    mkdirSync(join(paths.sharedSkills, 'new-skill'), { recursive: true })
+    writeFileSync(join(paths.sharedSkills, 'new-skill', 'SKILL.md'), '# New skill\n\nDownloaded later.', 'utf8')
+    mkdirSync(join(paths.sharedSkills, 'invalid'), { recursive: true })
+    writeFileSync(join(paths.sharedSkills, 'invalid', 'SKILL.md'), '', 'utf8')
+
+    const reloaded = new SkillStore(paths).list()
+    expect(reloaded.find(skill => skill.name === 'Existing')?.enabled).toBe(false)
+    expect(reloaded.find(skill => skill.name === 'New skill')?.enabled).toBe(true)
+    expect(reloaded.find(skill => skill.name === '' && !skill.valid)?.enabled).toBe(false)
   })
 
   it('discovers shared skills alongside legacy and custom roots without migrating files', () => {
@@ -49,6 +75,7 @@ describe('SkillStore', () => {
     }
     const store = new SkillStore(paths); store.saveSettings({ directories: [custom] })
     expect(store.list().map(skill => [skill.name, skill.source]).sort()).toEqual([['Custom', 'custom'], ['Legacy', 'mira'], ['Shared', 'shared']])
+    expect(store.list().every(skill => skill.enabled)).toBe(true)
     expect(store.settings()).toMatchObject({ directories: [custom], sharedDirectory: paths.sharedSkills, miraDirectory: paths.skills })
     const shared = store.list().find(skill => skill.source === 'shared')!
     const before = readFileSync(shared.path, 'utf8')

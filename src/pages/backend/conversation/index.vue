@@ -11,41 +11,32 @@
             <span class="settings-row__label">显示上下文使用情况</span>
             <span class="settings-row__hint">在对话输入区显示当前模型上下文的使用进度和详情。</span>
           </div>
-          <el-switch :disabled="Boolean(saving)" :model-value="showContextUsage" aria-label="显示上下文使用情况" @update:model-value="setShowContextUsage" />
+          <el-segmented class="settings-segmented" :class="{ 'is-locked': Boolean(saving) }" :disabled="Boolean(saving)" :model-value="showContextUsage ? 'on' : 'off'" :options="onOffOptions" aria-label="显示上下文使用情况" @update:model-value="setShowContextUsage" />
         </div>
         <div class="settings-row">
           <div class="settings-row__copy">
             <span class="settings-row__label">发送快捷键</span>
             <span class="settings-row__hint">选择按 Enter 键时是发送消息，还是在输入框内插入新行。</span>
           </div>
-          <el-select class="send-shortcut-picker" :disabled="Boolean(saving)" :model-value="sendShortcut" aria-label="发送快捷键" @update:model-value="setSendShortcut">
-            <el-option label="按 Enter 键" value="enter" />
-            <el-option :label="`按 ${miraShortcutLabel('Enter')} 键`" value="mod-enter" />
-          </el-select>
+          <el-segmented class="settings-segmented" :class="{ 'is-locked': Boolean(saving) }" :disabled="Boolean(saving)" :model-value="sendShortcut" :options="sendShortcutOptions" aria-label="发送快捷键" @update:model-value="setSendShortcut" />
         </div>
         <div class="settings-row">
           <div class="settings-row__copy">
             <span class="settings-row__label">运行中消息处理</span>
             <span class="settings-row__hint">队列会等待当前执行结束后处理；引导会在可介入时向运行中的任务补充方向。</span>
           </div>
-          <el-select class="send-shortcut-picker" :model-value="followupMode" :disabled="Boolean(saving)" :loading="followupSaving" aria-label="运行中消息处理" @update:model-value="setFollowupMode">
-            <el-option label="队列" value="queue" />
-            <el-option label="引导" value="guide" />
-          </el-select>
+          <el-segmented class="settings-segmented" :class="{ 'is-locked': Boolean(saving) }" :model-value="followupMode" :disabled="Boolean(saving)" :options="followupOptions" aria-label="运行中消息处理" @update:model-value="setFollowupMode" />
         </div>
         <div class="settings-row">
           <div class="settings-row__copy">
             <span class="settings-row__label">模型与思考选择方式</span>
             <span class="settings-row__hint">选择在同一个面板中设置模型和思考强度，或分别设置。</span>
           </div>
-          <el-select class="send-shortcut-picker" :model-value="modelPickerStyle" :disabled="Boolean(saving)" aria-label="模型与思考选择方式" @update:model-value="setModelPickerStyle">
-            <el-option label="联合" value="combined" />
-            <el-option label="分开" value="separate" />
-          </el-select>
+          <el-segmented class="settings-segmented" :class="{ 'is-locked': Boolean(saving) }" :model-value="modelPickerStyle" :disabled="Boolean(saving)" :options="modelPickerOptions" aria-label="模型与思考选择方式" @update:model-value="setModelPickerStyle" />
         </div>
         <div class="settings-row">
           <div class="settings-row__copy"><span class="settings-row__label">允许对话生成图片</span><span class="settings-row__hint">允许 Mira 在执行任务时调用图片模型，并将结果保存到当前工作目录。</span></div>
-          <el-switch :model-value="config.imageGenerationEnabled" :loading="permissionSaving" :disabled="!permissionConfigLoaded" aria-label="允许对话生成图片" @update:model-value="setImageGenerationEnabled" />
+          <el-segmented class="settings-segmented" :class="{ 'is-locked': permissionControlsDisabled }" :model-value="config.imageGenerationEnabled ? 'on' : 'off'" :disabled="permissionControlsDisabled" :options="onOffOptions" aria-label="允许对话生成图片" @update:model-value="setImageGenerationEnabled" />
         </div>
         <div v-if="config.imageGenerationEnabled" class="settings-row">
           <div class="settings-row__copy"><span class="settings-row__label">图片生成模型</span><span class="settings-row__hint">只显示模型类型为“图片”的已启用模型；生成时按 OpenAI 兼容格式调用图片接口。</span></div>
@@ -76,13 +67,13 @@
           <div class="settings-row__copy">
             <span class="settings-row__label">允许选择“自动审核”</span>
           </div>
-          <el-switch :model-value="config.autoApproveEnabled" :loading="permissionSaving" :disabled="!permissionConfigLoaded" aria-label="启用自动审核" @update:model-value="setPermissionAvailability('autoApproveEnabled', $event)" />
+          <el-segmented class="settings-segmented" :class="{ 'is-locked': permissionControlsDisabled }" :model-value="config.autoApproveEnabled ? 'on' : 'off'" :disabled="permissionControlsDisabled" :options="onOffOptions" aria-label="启用自动审核" @update:model-value="setPermissionAvailability('autoApproveEnabled', $event)" />
         </div>
         <div class="settings-row">
           <div class="settings-row__copy">
             <span class="settings-row__label">允许选择“完全访问”</span>
           </div>
-          <el-switch :model-value="config.fullAccessEnabled" :loading="permissionSaving" :disabled="!permissionConfigLoaded" aria-label="启用完全访问权限" @update:model-value="setPermissionAvailability('fullAccessEnabled', $event)" />
+          <el-segmented class="settings-segmented" :class="{ 'is-locked': permissionControlsDisabled }" :model-value="config.fullAccessEnabled ? 'on' : 'off'" :disabled="permissionControlsDisabled" :options="onOffOptions" aria-label="启用完全访问权限" @update:model-value="setPermissionAvailability('fullAccessEnabled', $event)" />
         </div>
       </div>
     </section>
@@ -105,21 +96,38 @@ import type { ModelProviderSummary } from '@/config/harness'
 
 const { saving, save } = useSettingsPreference()
 const { config, loaded: permissionConfigLoaded, saving: permissionSaving, error: permissionError, load: loadPermissions, save: savePermission } = usePermissionSettings()
-const followupSaving = computed(() => saving.value === 'followupMode')
 const showContextUsage = computed(() => getPreference('showContextUsage', true))
 const sendShortcut = computed<SendShortcut>(() => getPreference<SendShortcut>('sendShortcut', 'enter') === 'mod-enter' ? 'mod-enter' : 'enter')
+const sendShortcutOptions = computed(() => [
+  { label: '按 Enter 键', value: 'enter' },
+  { label: `按 ${miraShortcutLabel('Enter')} 键`, value: 'mod-enter' },
+])
 const followupMode = computed(() => resolveComposerFollowupMode(getPreference('followupMode', 'queue')))
 const modelPickerStyle = computed(() => resolveComposerModelPickerStyle(getPreference('modelPickerStyle', 'combined')))
+const onOffOptions = [
+  { label: '关闭', value: 'off' },
+  { label: '开启', value: 'on' },
+]
+const followupOptions = [
+  { label: '队列', value: 'queue' },
+  { label: '引导', value: 'guide' },
+]
+const modelPickerOptions = [
+  { label: '联合', value: 'combined' },
+  { label: '分开', value: 'separate' },
+]
+const permissionControlsDisabled = computed(() => !permissionConfigLoaded.value || permissionSaving.value)
 const providers = ref<ModelProviderSummary[]>([])
 const imageModels = computed(() => providers.value.flatMap(provider => provider.enabled ? provider.models.filter(model => model.enabled && model.modelType === 'image').map(model => ({ providerId: provider.id, providerName: provider.name, modelId: model.id, modelName: model.name })) : []))
 const imageModelValue = computed(() => config.imageGenerationProviderId && config.imageGenerationModelId ? `${config.imageGenerationProviderId}/${config.imageGenerationModelId}` : '')
-function setShowContextUsage(value: boolean) { void save('showContextUsage', value) }
-function setSendShortcut(value: string) { void save('sendShortcut', value === 'enter' ? 'enter' : 'mod-enter') }
-function setFollowupMode(value: string) { if (value === 'queue' || value === 'guide') void save('followupMode', value) }
-function setModelPickerStyle(value: string) { if (value === 'combined' || value === 'separate') void save('modelPickerStyle', value) }
+function resolveEnabled(value: boolean | string | number) { return value === true || value === 'on' }
+function setShowContextUsage(value: boolean | string | number) { void save('showContextUsage', resolveEnabled(value)) }
+function setSendShortcut(value: boolean | string | number) { void save('sendShortcut', value === 'enter' ? 'enter' : 'mod-enter') }
+function setFollowupMode(value: boolean | string | number) { if (value === 'queue' || value === 'guide') void save('followupMode', value) }
+function setModelPickerStyle(value: boolean | string | number) { if (value === 'combined' || value === 'separate') void save('modelPickerStyle', value) }
 function setGlobalDefaultMode(mode: PermissionMode) { void savePermission({ globalDefaultMode: mode }) }
-function setPermissionAvailability(key: 'autoApproveEnabled' | 'fullAccessEnabled', enabled: boolean) { void savePermission({ [key]: enabled }) }
-function setImageGenerationEnabled(value: boolean) { void savePermission({ imageGenerationEnabled: value }) }
+function setPermissionAvailability(key: 'autoApproveEnabled' | 'fullAccessEnabled', enabled: boolean | string | number) { void savePermission({ [key]: resolveEnabled(enabled) }) }
+function setImageGenerationEnabled(value: boolean | string | number) { void savePermission({ imageGenerationEnabled: resolveEnabled(value) }) }
 function setImageModel(value: string) { const slash = value.indexOf('/'); if (slash > 0) void savePermission({ imageGenerationProviderId: value.slice(0, slash), imageGenerationModelId: value.slice(slash + 1) }) }
 onMounted(async () => { try { providers.value = (await getPlatformApi()?.listProviders()) || [] } catch {} })
 onBeforeRouteLeave(() => !saving.value && !permissionSaving.value)
@@ -154,6 +162,6 @@ onBeforeRouteLeave(() => !saving.value && !permissionSaving.value)
 
 @media (max-width: 640px) {
   .settings-row { align-items: flex-start; }
-  .settings-row :deep(.el-switch) { margin-top: 5px; flex: 0 0 auto; }
+  .settings-row :deep(.settings-segmented) { margin-top: 5px; }
 }
 </style>

@@ -6,19 +6,14 @@
         <span class="theme-row__label">界面主题</span>
         <span class="theme-row__hint">选择浅色、深色或跟随系统主题。</span>
       </div>
-      <el-select ref="themePicker" class="theme-picker" :model-value="themeStore.themePreference" aria-label="界面主题" @update:model-value="setTheme">
-        <template #prefix><AppIcon :name="selectedMode.icon" :size="16" /></template>
-        <el-option v-for="mode in themeModes" :key="mode.value" :label="mode.label" :value="mode.value">
-          <span class="theme-picker__option"><AppIcon :name="mode.icon" :size="16" />{{ mode.label }}</span>
-        </el-option>
-      </el-select>
+      <el-segmented ref="themePicker" class="settings-segmented" :model-value="themeStore.themePreference" :options="themeOptions" aria-label="界面主题" @update:model-value="setTheme" />
     </div>
     <div class="theme-row">
       <div class="theme-row__copy">
         <span class="theme-row__label">主题切换动画</span>
         <span class="theme-row__hint">切换浅色与深色主题时显示过渡动画。</span>
       </div>
-      <el-switch :model-value="layoutStore.config.themeTransitionAnimation" aria-label="主题切换动画" @update:model-value="layoutStore.setThemeTransitionAnimation" />
+      <el-segmented class="settings-segmented" :model-value="layoutStore.config.themeTransitionAnimation ? 'on' : 'off'" :options="onOffOptions" aria-label="主题切换动画" @update:model-value="setThemeTransitionAnimation" />
     </div>
     <div class="theme-row">
       <div class="theme-row__copy">
@@ -36,7 +31,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { useLayoutStore } from '@/stores/layout'
 import { useThemeStore } from '@/stores/theme'
 import AppLoadingIndicator from '@/components/AppLoadingIndicator.vue'
@@ -46,23 +41,31 @@ import type { ThemePreference } from '@/types'
 const themeStore = useThemeStore()
 const layoutStore = useLayoutStore()
 const loading = useLoading()
-const themePicker = ref<{ $el: HTMLElement }>()
-const themeModes: Array<{ value: ThemePreference, label: string, icon: string }> = [
-  { value: 'system', label: '系统', icon: 'lucide:monitor' },
-  { value: 'light', label: '浅色', icon: 'lucide:sun' },
-  { value: 'dark', label: '深色', icon: 'lucide:moon' },
+const themePicker = ref<{ $el?: HTMLElement }>()
+const onOffOptions = [
+  { label: '关闭', value: 'off' },
+  { label: '开启', value: 'on' },
 ]
-const selectedMode = computed(() => themeModes.find(mode => mode.value === themeStore.themePreference)!)
+const themeOptions: Array<{ value: ThemePreference, label: string }> = [
+  { value: 'system', label: '跟随系统' },
+  { value: 'light', label: '浅色' },
+  { value: 'dark', label: '深色' },
+]
 const loadingStyles: Array<{ value: LoadingStyle, label: string }> = [
   { value: 'element', label: '默认' }, { value: 'orbit', label: '轨道' }, { value: 'plane', label: '平面' }, { value: 'bounce', label: '弹跳' },
   { value: 'wave', label: '波浪' }, { value: 'pulse', label: '脉冲' }, { value: 'flow', label: '流动' }, { value: 'swing', label: '摇摆' },
   { value: 'circle', label: '圆环' }, { value: 'circle-fade', label: '渐隐圆环' }, { value: 'cube-grid', label: '方格' }, { value: 'wandering-cubes', label: '游走方块' },
   { value: 'folding-cube', label: '折叠方块' }, { value: 'chasing-dots', label: '追逐圆点' },
 ]
-function setTheme(mode: ThemePreference) {
-  const bounds = themePicker.value?.$el.getBoundingClientRect()
+function setTheme(value: boolean | string | number) {
+  const mode: ThemePreference = value === 'light' || value === 'dark' ? value : 'system'
+  const element = themePicker.value?.$el
+  const bounds = typeof element?.getBoundingClientRect === 'function' ? element.getBoundingClientRect() : undefined
   const origin = bounds ? { clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height / 2 } : undefined
   void themeStore.setThemeModeWithTransition(mode, origin, layoutStore.config.themeTransitionAnimation)
+}
+function setThemeTransitionAnimation(value: boolean | string | number) {
+  layoutStore.setThemeTransitionAnimation(value === true || value === 'on')
 }
 function setLoadingStyle(style: LoadingStyle) { loading.setStyle(style) }
 </script>
@@ -75,8 +78,6 @@ function setLoadingStyle(style: LoadingStyle) { loading.setStyle(style) }
 .theme-row__copy { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
 .theme-row__label { color: var(--cp-text); font-size: var(--settings-text-base); font-weight: 450; }
 .theme-row__hint { color: var(--cp-text-secondary); font-size: var(--settings-text-small); line-height: 18px; }
-.theme-picker { width: 192px; }
-.theme-picker__option { display: flex; align-items: center; gap: 8px; }
 .loading-picker { width: 192px; }
 .loading-picker__option { display: flex; align-items: center; gap: 8px; }
 .loading-picker__option :deep(.app-loading-indicator) { width: 20px; height: 20px; }

@@ -8,10 +8,10 @@
         <el-dropdown-item v-if="unavailable" disabled>不可用 · {{ unavailableLabel || '原模型' }}</el-dropdown-item>
         <el-dropdown-item v-for="provider in availableProviders" :key="provider.id" class="agent-model-provider" :command="provider.id" @keydown.right.prevent="openProvider(provider.id)">
           <el-dropdown :ref="(value: unknown) => setSubmenu(provider.id, value)" trigger="hover" placement="left-start" :show-arrow="false" :offset="4" :show-timeout="80" :hide-timeout="180" popper-class="agent-model-menu agent-model-submenu" @command="select">
-            <span :ref="(value: unknown) => setProviderTrigger(provider.id, value)" class="agent-model-provider-trigger" tabindex="0" aria-haspopup="menu" :aria-label="`${provider.name} 模型列表`" @click.stop="openProvider(provider.id)" @keydown.enter.stop.prevent="openProvider(provider.id)" @keydown.right.stop.prevent="openProvider(provider.id)"><span>{{ provider.name }}</span><small>API</small><AppIcon name="lucide:chevron-right" /></span>
+            <span :ref="(value: unknown) => setProviderTrigger(provider.id, value)" class="agent-model-provider-trigger" tabindex="0" aria-haspopup="menu" :aria-label="`${provider.name} 模型列表`" @click.stop="openProvider(provider.id)" @keydown.enter.stop.prevent="openProvider(provider.id)" @keydown.right.stop.prevent="openProvider(provider.id)"><span>{{ provider.name }}</span><AppIcon name="lucide:chevron-right" /></span>
             <template #dropdown>
               <el-dropdown-menu :aria-label="`${provider.name} 模型列表`" @keydown="(event: KeyboardEvent) => onSubmenuKeydown(event, provider.id)">
-                <el-dropdown-item v-for="model in provider.models" :key="model.id" :command="modelKey(provider.id, model.id)" :aria-current="modelValue === modelKey(provider.id, model.id) ? 'true' : undefined"><span :title="model.id">{{ model.id }}</span><small v-if="model.multimodal">视觉</small><AppIcon v-if="modelValue === modelKey(provider.id, model.id)" name="lucide:check" /></el-dropdown-item>
+                <el-dropdown-item v-for="model in provider.models" :key="model.id" :command="modelKey(provider.id, model.id)" :aria-current="modelValue === modelKey(provider.id, model.id) ? 'true' : undefined"><span :title="model.id">{{ model.id }}</span><AppIcon v-if="modelValue === modelKey(provider.id, model.id)" name="lucide:check" /></el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -72,7 +72,6 @@ function select(value: string) {
   .el-dropdown-menu__item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .el-dropdown-menu__item > .app-icon:last-child { margin-left: auto; }
   .app-icon { width: 14px; height: 14px; flex: none; color: var(--cp-text-secondary); }
-  small { flex: none; padding: 0 4px; border-radius: 4px; background: var(--cp-bg-hover); color: var(--cp-text-secondary); font-size: 10px; line-height: 16px; }
   .agent-model-provider { padding: 0; }
   .agent-model-provider > .el-dropdown { display: flex; width: 100%; color: inherit; font: inherit; }
   .agent-model-provider-trigger { display: flex; width: 100%; align-items: center; gap: 6px; padding: 6px 8px; outline: none; cursor: pointer; }

@@ -6,7 +6,7 @@ import { parse as parseYaml } from 'yaml'
 import type { HarnessSkill, HarnessSkillSettings } from '../../src/config/harness'
 import { MiraPaths } from './miraPaths'
 
-type StoredSettings = HarnessSkillSettings & { enabledIds: string[] }
+type StoredSettings = HarnessSkillSettings & { disabledIds: string[] }
 const MAX_SKILL_FILE_BYTES = 256 * 1024
 
 function skillId(path: string) { return createHash('sha256').update(path).digest('hex').slice(0, 16) }
@@ -42,8 +42,8 @@ export class SkillStore {
     try {
       const value = JSON.parse(readFileSync(this.paths.skillSettings(), 'utf8')) as Partial<StoredSettings>
       const directories = Array.isArray(value.directories) ? value.directories.filter((item): item is string => typeof item === 'string' && isAbsolute(item)).map(item => resolve(item)) : [this.paths.skills]
-      return { directories: [...new Set(directories)], enabledIds: Array.isArray(value.enabledIds) ? value.enabledIds.filter((item): item is string => typeof item === 'string') : [] }
-    } catch { return { directories: [this.paths.skills], enabledIds: [] } }
+      return { directories: [...new Set(directories)], disabledIds: Array.isArray(value.disabledIds) ? value.disabledIds.filter((item): item is string => typeof item === 'string') : [] }
+    } catch { return { directories: [this.paths.skills], disabledIds: [] } }
   }
 
   private write(settings: StoredSettings) {
@@ -55,11 +55,11 @@ export class SkillStore {
   settings(): HarnessSkillSettings { return { directories: this.readSettings().directories, sharedDirectory: this.paths.sharedSkills, miraDirectory: this.paths.skills } }
   saveSettings(input: HarnessSkillSettings) {
     const directories = [...new Set((input.directories || []).filter((item): item is string => typeof item === 'string' && isAbsolute(item)).map(item => resolve(item)))]
-    const current = this.readSettings(); this.write({ directories, enabledIds: current.enabledIds }); return this.settings()
+    const current = this.readSettings(); this.write({ directories, disabledIds: current.disabledIds }); return this.settings()
   }
 
   list(): HarnessSkill[] {
-    const settings = this.readSettings(), enabled = new Set(settings.enabledIds)
+    const settings = this.readSettings(), disabled = new Set(settings.disabledIds)
     const files = new Map<string, { path: string; directory: string; source: HarnessSkill['source']; aliases: Set<string> }>()
     const roots = [...new Set([this.paths.sharedSkills, this.paths.skills, ...settings.directories].map(path => resolve(path)))]
     for (const root of roots) {
@@ -92,7 +92,7 @@ export class SkillStore {
       visit(root)
     }
     return [...files.values()].sort((a, b) => a.path.localeCompare(b.path)).map(file => {
-      const active = [...file.aliases].some(id => enabled.has(id))
+      const active = ![...file.aliases].some(id => disabled.has(id))
       let skill: HarnessSkill
       try {
         if (statSync(file.path).size > MAX_SKILL_FILE_BYTES) throw new Error('Skill 文件超过 256KB')
@@ -100,7 +100,7 @@ export class SkillStore {
       } catch (error) {
         skill = { id: skillId(file.path), name: '', description: '', instructions: '', path: file.path, enabled: false, valid: false, error: error instanceof Error && error.message === 'Skill 文件超过 256KB' ? error.message : '无法读取 Skill 文件' }
       }
-      return { ...skill, source: file.source, sourceDirectory: file.directory, aliasIds: [...file.aliases].filter(id => id !== skill.id) }
+      return { ...skill, enabled: skill.valid && active, source: file.source, sourceDirectory: file.directory, aliasIds: [...file.aliases].filter(id => id !== skill.id) }
     })
   }
 
@@ -109,10 +109,11 @@ export class SkillStore {
   setEnabled(id: string, enabled: boolean) {
     const skills = this.list(); const skill = skills.find(item => this.matches(item, id))
     if (!skill?.valid) throw new Error('Skill 不存在或格式无效')
-    const settings = this.readSettings(); const ids = new Set(settings.enabledIds)
-    for (const alias of [skill.id, ...(skill.aliasIds || [])]) ids.delete(alias)
-    if (enabled) ids.add(skill.id)
-    this.write({ ...settings, enabledIds: [...ids] }); return this.list()
+    const settings = this.readSettings(); const ids = new Set(settings.disabledIds)
+    const aliases = [id, skill.id, ...(skill.aliasIds || [])]
+    for (const alias of aliases) ids.delete(alias)
+    if (!enabled) for (const alias of aliases) ids.add(alias)
+    this.write({ ...settings, disabledIds: [...ids] }); return this.list()
   }
 
   resolve(ids: string[]) {

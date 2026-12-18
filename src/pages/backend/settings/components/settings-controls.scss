@@ -43,6 +43,58 @@ body:has(.settings-page) :is(.el-popper, .el-overlay, .el-message) {
   :is(.el-button, .el-select__wrapper):focus-visible { outline: 2px solid var(--cp-primary); outline-offset: 2px; }
 }
 
+.settings-segmented {
+  --settings-seg-track: #f1f1f4;
+  --settings-seg-text: #6b6b75;
+  --settings-seg-selected-bg: #ffffff;
+  --settings-seg-selected-text: #1b1c21;
+  --settings-seg-selected-shadow: 0 1px 2px rgb(0 0 0 / 10%), 0 0 0 1px rgb(0 0 0 / 4%);
+  --settings-seg-disabled-track: #f4f4f5;
+  --settings-seg-disabled-text: #8b8b95;
+  --settings-seg-disabled-selected-bg: #e4e4e7;
+  --settings-seg-disabled-selected-text: #62626c;
+  --el-border-radius-base: 10px;
+  --el-segmented-bg-color: var(--settings-seg-track);
+  --el-segmented-color: var(--settings-seg-text);
+  --el-segmented-item-selected-bg-color: var(--settings-seg-selected-bg);
+  --el-segmented-item-selected-disabled-bg-color: var(--settings-seg-disabled-selected-bg);
+  --el-segmented-item-selected-color: var(--settings-seg-selected-text);
+  --el-segmented-item-disabled-color: var(--settings-seg-disabled-text);
+  --el-segmented-item-hover-color: var(--settings-seg-selected-text);
+  --el-segmented-item-hover-bg-color: transparent;
+  --el-segmented-item-active-bg-color: transparent;
+  flex-shrink: 0;
+  font-size: var(--settings-text-small);
+}
+
+[data-theme='dark'] .settings-segmented {
+  --settings-seg-track: #2d2e32;
+  --settings-seg-text: #a1a1aa;
+  --settings-seg-selected-bg: #555558;
+  --settings-seg-selected-text: #f5f5f6;
+  --settings-seg-selected-shadow: 0 1px 2px rgb(0 0 0 / 30%);
+  --settings-seg-disabled-track: #28282d;
+  --settings-seg-disabled-text: #7c7c86;
+  --settings-seg-disabled-selected-bg: #34353a;
+  --settings-seg-disabled-selected-text: #a6a6ae;
+}
+
+.settings-segmented.is-locked {
+  --el-segmented-bg-color: var(--settings-seg-disabled-track);
+  --el-segmented-color: var(--settings-seg-disabled-text);
+  --el-segmented-item-selected-bg-color: var(--settings-seg-disabled-selected-bg);
+  --el-segmented-item-selected-disabled-bg-color: var(--settings-seg-disabled-selected-bg);
+  --el-segmented-item-selected-color: var(--settings-seg-disabled-selected-text);
+  --el-segmented-item-disabled-color: var(--settings-seg-disabled-text);
+}
+
+.settings-segmented .el-segmented__item { height: 30px; padding: 0 16px; }
+.settings-segmented .el-segmented__item-selected { box-shadow: var(--settings-seg-selected-shadow); }
+.settings-segmented.is-locked .el-segmented__item.is-selected,
+.settings-segmented.is-locked .el-segmented__item.is-selected.is-disabled { color: var(--settings-seg-disabled-selected-text); }
+.settings-segmented.is-locked .el-segmented__item.is-disabled { color: var(--settings-seg-disabled-text); }
+.settings-segmented.is-locked .el-segmented__item-selected { box-shadow: none; }
+
 body:has(.settings-page) {
   .el-popper.is-light { border: 1px solid var(--cp-border); border-radius: 12px; background: var(--settings-surface); color: var(--cp-text); box-shadow: var(--settings-menu-shadow); }
   .el-popper .el-popper__arrow { display: none; }

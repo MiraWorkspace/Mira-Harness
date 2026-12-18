@@ -144,8 +144,7 @@
               </div>
             </div>
             <div class="panel__actions">
-              <span class="enable-label">{{ form.enabled ? '已启用' : '已停用' }}</span>
-              <el-switch v-model="form.enabled" aria-label="启用服务商" style="--el-switch-on-color: var(--cp-success)" />
+              <el-segmented class="settings-segmented" :model-value="form.enabled ? 'on' : 'off'" :options="providerEnabledOptions" aria-label="启用服务商" @update:model-value="setProviderEnabled" />
             </div>
           </header>
 
@@ -510,6 +509,10 @@ const blankForm = (): ModelProviderInput => ({
   providerKey: 'deepseek', protocol: 'openai-completions', name: '', endpoint: '', authMode: 'api-key', apiKey: '', models: [], enabled: false,
 })
 const form = reactive<ModelProviderInput>(blankForm())
+const providerEnabledOptions = [
+  { label: '停用', value: 'off' },
+  { label: '启用', value: 'on' },
+]
 
 let saveTimer: number | undefined
 
@@ -703,6 +706,10 @@ function saveActive() {
       ElMessage.error(error instanceof Error ? error.message : '保存失败')
     }
   }, 260)
+}
+
+function setProviderEnabled(value: boolean | string | number) {
+  form.enabled = value === true || value === 'on'
 }
 
 function changeProtocol() {
@@ -1222,7 +1229,6 @@ onMounted(() => { void load() })
 }
 .proto { padding: 1px 6px; color: var(--cp-text-secondary); background: var(--cp-bg-hover); border-radius: 4px; font-size: 11px; font-weight: 500; }
 .panel__actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
-.enable-label { color: var(--cp-text-secondary); font-size: var(--settings-text-small); }
 .panel__body {
   flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 80px;
   scrollbar-width: none;

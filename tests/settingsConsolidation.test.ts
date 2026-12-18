@@ -31,7 +31,7 @@ describe('Mira shell settings consolidation', () => {
     }
     expect(appearance).toContain("value: 'light', label: '浅色'")
     expect(appearance).toContain("value: 'dark', label: '深色'")
-    expect(appearance).toContain("value: 'system', label: '系统'")
+    expect(appearance).toContain("value: 'system', label: '跟随系统'")
     expect(appearance).toContain('aria-label="界面主题"')
     expect(settingsMenu).not.toContain("path: '/settings/appearance'")
     const general = readSource('src/pages/backend/general/index.vue')
@@ -55,22 +55,24 @@ describe('Mira shell settings consolidation', () => {
     expect(router).not.toContain("path: '/settings/micro-apps'")
   })
 
-  it('keeps running-input preferences in the existing Vue settings and select control', () => {
+  it('keeps running-input preferences in the existing Vue settings and segmented controls', () => {
     const general = readSource('src/pages/backend/conversation/index.vue')
     expect(general).not.toContain('控制对话输入和上下文信息的显示方式。')
     expect(general).toContain('id="permission-heading">权限</h2>')
     expect(general).toContain('aria-label="新任务默认权限"')
     expect(general).toContain('aria-label="启用自动审核"')
     expect(general).toContain('aria-label="启用完全访问权限"')
+    expect(general).toContain('aria-label="图片生成模型"')
     expect(general).toContain('!saving.value && !permissionSaving.value')
     expect(general).toContain('aria-label="运行中消息处理"')
     expect(general).toContain(':model-value="followupMode"')
     expect(general).toContain(':disabled="Boolean(saving)"')
     expect(general).toContain('@update:model-value="setFollowupMode"')
-    expect(general).toContain('<el-option label="队列" value="queue" />')
-    expect(general).toContain('<el-option label="引导" value="guide" />')
+    expect(general).toContain("{ label: '队列', value: 'queue' }")
+    expect(general).toContain("{ label: '引导', value: 'guide' }")
     expect(general).toContain('aria-label="发送快捷键"')
     expect(general).toContain('aria-label="显示上下文使用情况"')
+    expect(general).not.toContain('<el-switch')
   })
 
   it.each([undefined, 'queue', 'guide'])('accepts a legacy or supported running-input preference in snapshots (%j)', followupMode => {

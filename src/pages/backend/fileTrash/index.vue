@@ -6,7 +6,7 @@
       <div class="settings-list">
         <div class="settings-row">
           <div class="settings-row__copy"><span class="settings-row__label">启用回收站功能</span><span class="settings-row__hint">关闭后，Mira自主删除的项目文件不再移入回收站。</span></div>
-          <el-switch :model-value="config.trashEnabled" :disabled="!loaded || saving" :loading="saving" aria-label="启用回收站功能" @update:model-value="setTrashEnabled" />
+          <el-segmented class="settings-segmented" :class="{ 'is-locked': !loaded || saving }" :model-value="config.trashEnabled ? 'on' : 'off'" :disabled="!loaded || saving" :options="onOffOptions" aria-label="启用回收站功能" @update:model-value="setTrashEnabled" />
         </div>
         <div class="settings-row">
           <div class="settings-row__copy"><span class="settings-row__label">保留天数</span><span class="settings-row__hint">到期文件会自动清理。</span></div>
@@ -55,10 +55,14 @@ import { useTrashManagement } from './useTrashManagement'
 const { config, loaded, saving, error: settingsError, load, save } = usePermissionSettings()
 const { rows, query, sort, project, options, groups, loading, busy, error, result, refresh, restore } = useTrashManagement()
 const expanded = ref<Record<string, boolean>>({}), limits = ref<Record<string, number>>({})
+const onOffOptions = [
+  { label: '关闭', value: 'off' },
+  { label: '开启', value: 'on' },
+]
 const disabled = computed(() => busy.value || loading.value)
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 const formatDate = (value: number) => dateFormat.format(value)
-function setTrashEnabled(value: boolean) { void save({ trashEnabled: value }) }
+function setTrashEnabled(value: boolean | string | number) { void save({ trashEnabled: value === true || value === 'on' }) }
 async function setTrashRetentionDays(value: number | undefined) {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 30) return
   await save({ trashRetentionDays: value })
