@@ -26,8 +26,6 @@
 .mira-header-tool { display: grid; width: 28px; height: 28px; place-items: center; border: 0; border-radius: 6px; color: var(--muted); background: transparent; }
 .mira-header-tool:hover:not(:disabled) { background: var(--hover); }
 .mira-header-tool:disabled { opacity: .45; cursor: not-allowed; }
-.mira-workbench-help-feedback { display: flex; max-width: 240px; align-items: center; gap: 6px; padding: 8px; color: var(--color-foreground-subtle); font-size: var(--text-ui-caption); line-height: 1.5; }
-.mira-workbench-help-feedback[role='alert'] { color: var(--color-destructive); }
 .mira-conversation-root { position: relative; display: flex; min-height: 0; flex: 1; flex-direction: column; }
 .mira-conversation-root[data-draft='true'] { justify-content: center; gap: 42px; padding-bottom: 80px; }
 .mira-conversation-reading-region { position: relative; display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; }

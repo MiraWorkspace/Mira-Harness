@@ -28,7 +28,6 @@ import { useMiraWorkbenchShortcuts } from '../../hooks/useMiraWorkbenchShortcuts
 import type { ComposerTaskDraft } from '../../lib/composer-drafts'
 import { HarnessWorkspaceContext } from './HarnessWorkspaceContext'
 import { MiraTaskTitleEditor } from './MiraTaskTitleEditor'
-import { MiraWorkbenchHelp } from './MiraWorkbenchHelp'
 import { MiraDraftWelcome } from './MiraDraftWelcome'
 import { SkillMarketView } from '../extensions/SkillMarketView'
 import { AutomationsView, type AutomationsNavigationHandle } from '../automations/AutomationsView'
@@ -1348,7 +1347,6 @@ export function HarnessWorkbench({ controller }: { controller: PilotController }
               </div>
               <Tooltip.Provider delayDuration={350}><div className="harness-thread-header__actions flex shrink-0 items-center gap-1">
                 {(hasTaskProgress || activeTaskPane !== 'main' && Boolean(searchSession)) && <WorkspaceEditorButton editors={editorAccess.editors} selectedEditor={editorAccess.selectedEditor} disabled={!resourceSessionId || !resourceDirectory || Boolean(state.sessionLoading)} loading={editorAccess.loading} error={editorAccess.error} onRetry={editorAccess.retry} onOpen={async (editorId, remember) => { if (resourceSessionId) await editorAccess.open(resourceSessionId, '', editorId, remember).catch(cause => controller.reportError(cause)) }} />}
-                <MiraWorkbenchHelp onShowAbout={() => controller.showAbout()} onOpenResources={() => controller.openResourceManager()} onNavigate={path => controller.navigate(path, true)} />
                 <SidebarActionHint side="bottom" title={`${bottomTerminalOpen ? '收起' : '展开'}终端`} shortcut={terminalShortcut}><button ref={bottomTerminalToggleRef} type="button" className="mira-header-tool" aria-label="打开终端" aria-keyshortcuts={miraPrimaryKeyShortcuts('J')} aria-controls="mira-bottom-terminal" aria-expanded={bottomTerminalOpen} data-active={bottomTerminalOpen} disabled={preparingWorkspace || state.sessionLoading || Boolean(resourceSessionId) && !resourceReady} onClick={toggleBottomTerminal}><TerminalSquare size={16} /></button></SidebarActionHint>
                 {!workspaceOpen && <SidebarActionHint hoverOnly side="bottom" title="切换面板" shortcut={workspaceShortcut}><button ref={workspaceToggleRef} type="button" className="flex size-8 items-center justify-center rounded-lg text-foreground-subtle hover:bg-hover hover:text-foreground" aria-label="切换面板" aria-keyshortcuts={miraPrimaryKeyShortcuts('Alt+B')} aria-controls="pilot-workspace" aria-expanded={false} onClick={openWorkspace}>
                   <PanelRightOpen size={17} />

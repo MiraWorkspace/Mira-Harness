@@ -131,4 +131,61 @@ describe('model request protocols', () => {
       } else expect(body.messages[0].role).toBe('user')
     } finally { vi.unstubAllGlobals() }
   })
+
+  it.each(['image', 'embedding', 'reranking'] as const)('checks %s models against the model list without sending a text request', async modelType => {
+    const fetch = vi.fn(async () => ({ ok: true, json: async () => ({ data: [{ id: 'media-model' }] }) }))
+    vi.stubGlobal('fetch', fetch)
+    try {
+      registerModelIpcHandlers({ database: { models: { getSecret: () => 'saved-key' } } } as any)
+      const provider = {
+        id: 'media', name: 'Media', providerKey: 'custom', endpoint: 'https://example.com/v1',
+        protocol: 'openai-responses', authMode: 'api-key', enabled: true,
+        models: [{ id: 'media-model', enabled: true, modelType, reasoning: false, contextWindow: 8192 }],
+      }
+      const result = await handlers.get('harness:test-model-provider')!({}, provider, 'media-model')
+      expect(result).toEqual({ ok: true, text: modelType === 'image' ? '模型存在（未发起生图）' : '模型存在（未发起实际调用）' })
+      expect(fetch).toHaveBeenCalledTimes(1)
+      const [url, options] = fetch.mock.calls[0] as unknown as [string, RequestInit]
+      expect(url).toBe('https://example.com/v1/models')
+      expect(options.method).toBeUndefined()
+      expect(options.headers).toMatchObject({ Authorization: 'Bearer saved-key' })
+    } finally { vi.unstubAllGlobals() }
+  })
+
+  it('keeps non-chat validation on the model list when the model is missing or listing fails', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ data: [{ id: 'other-model' }] }) })
+      .mockResolvedValueOnce({ ok: false, status: 403 })
+    vi.stubGlobal('fetch', fetch)
+    try {
+      registerModelIpcHandlers({ database: { models: { getSecret: () => 'saved-key' } } } as any)
+      const provider = {
+        id: 'media', name: 'Media', providerKey: 'custom', endpoint: 'https://example.com/v1',
+        protocol: 'openai-responses', authMode: 'api-key', enabled: true,
+        models: [{ id: 'media-model', enabled: true, modelType: 'image', reasoning: false, contextWindow: 8192 }],
+      }
+      const missing = await handlers.get('harness:test-model-provider')!({}, provider, 'media-model')
+      expect(missing).toMatchObject({ ok: false, text: expect.stringContaining('未找到该模型') })
+      const unavailable = await handlers.get('harness:test-model-provider')!({}, provider, 'media-model')
+      expect(unavailable).toMatchObject({ ok: false, text: expect.stringContaining('手动启用') })
+      expect(fetch.mock.calls.map(call => call[0])).toEqual(['https://example.com/v1/models', 'https://example.com/v1/models'])
+    } finally { vi.unstubAllGlobals() }
+  })
+
+  it('falls back to text detection for an untyped model and hints at image-only tokens', async () => {
+    const fetch = vi.fn(async () => ({ ok: false, status: 403, text: async () => '{"error":{"code":"image_channel_scope"}}' }))
+    vi.stubGlobal('fetch', fetch)
+    try {
+      registerModelIpcHandlers({ database: { models: { getSecret: () => 'saved-key' } } } as any)
+      const provider = {
+        id: 'unknown', name: 'Unknown', providerKey: 'custom', endpoint: 'https://example.com/v1',
+        protocol: 'openai-responses', authMode: 'api-key', enabled: true,
+        models: [{ id: 'untyped-model', enabled: true, reasoning: false, contextWindow: 8192 }],
+      }
+      const result = await handlers.get('harness:test-model-provider')!({}, provider, 'untyped-model')
+      expect(result.ok).toBe(false)
+      expect(result.text).toContain('请先将模型类型设为“图片”')
+      expect(fetch.mock.calls[0][0]).toBe('https://example.com/v1/responses')
+    } finally { vi.unstubAllGlobals() }
+  })
 })

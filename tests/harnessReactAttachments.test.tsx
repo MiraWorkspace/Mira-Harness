@@ -363,6 +363,41 @@ describe('Mira attachment controls', () => {
     expect(view.find((_, type) => type === 'img').alt).toBe(other.name)
   })
 
+  it('closes the gallery on backdrop clicks but keeps image, controls and pan gestures open', async () => {
+    const onClose = vi.fn()
+    const view = mounted(() => MiraAttachmentPreview({ attachment: image, gallery: [{ path: image.path, name: image.name, attachment: image }], onClose }))
+    await view.drain()
+    ;(view.find((_, type) => type === 'img').onLoad as () => void)(); await view.drain()
+    const content = view.find(props => props.onClick && String(props.className).includes('mira-attachment-preview--gallery'))
+    const click = content.onClick as (event: unknown) => void
+    const blank = { closest: () => null }
+    const imageRef = { offsetWidth: 100, offsetHeight: 100, getBoundingClientRect: () => ({ left: 100, top: 50, right: 300, bottom: 250, width: 200, height: 200 }) }
+    ;(view.find((_, type) => type === 'img').ref as { current: unknown }).current = imageRef
+    click({ target: imageRef, clientX: 150, clientY: 100 })
+    click({ target: blank, clientX: 150, clientY: 100 })
+    const button = { closest: (selector: string) => selector.includes('button') ? button : null }
+    click({ target: button, clientX: 500, clientY: 20 })
+    expect(onClose).not.toHaveBeenCalled()
+    click({ target: blank, clientX: 500, clientY: 400 })
+    expect(onClose).toHaveBeenCalledOnce()
+    onClose.mockClear()
+    ;(view.find(props => props.children === '150%').onSelect as () => void)(); await view.drain()
+    const body = view.find(props => props.className === 'mira-attachment-preview__body')
+    ;(body.ref as { current: unknown }).current = { clientWidth: 100, clientHeight: 100, hasPointerCapture: vi.fn(() => true), releasePointerCapture: vi.fn() }
+    const target = { setPointerCapture: vi.fn(), hasPointerCapture: vi.fn(() => true), releasePointerCapture: vi.fn() }
+    ;(body.onPointerDown as (event: unknown) => void)({ currentTarget: target, button: 0, pointerId: 1, clientX: 0, clientY: 0 })
+    ;(content.onPointerDown as () => void)()
+    ;(body.onPointerMove as (event: unknown) => void)({ pointerId: 1, clientX: 10, clientY: 10 }); await view.drain()
+    ;(body.onPointerUp as (event: unknown) => void)({ currentTarget: target, pointerId: 1 }); await view.drain()
+    click({ target: blank, clientX: 500, clientY: 400 })
+    expect(onClose).not.toHaveBeenCalled()
+    ;(body.onPointerDown as (event: unknown) => void)({ currentTarget: target, button: 0, pointerId: 2, clientX: 500, clientY: 400 })
+    ;(content.onPointerDown as () => void)()
+    ;(body.onPointerUp as (event: unknown) => void)({ currentTarget: target, pointerId: 2 }); await view.drain()
+    click({ target: blank, clientX: 500, clientY: 400 })
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
   it('keeps gallery errors local, retries reads and ignores save feedback after closing', async () => {
     const failed = { path: 'mira-attachment:failed', name: '失败.png', error: '图片读取失败', onRetry: vi.fn() }
     const save = deferred<unknown>(), onSave = vi.fn(() => save.promise)

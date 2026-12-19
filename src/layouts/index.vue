@@ -47,6 +47,25 @@
           <button type="button" class="mira-shell__icon-button" aria-label="全局搜索" @click="commandPaletteStore.open()"><AppIcon name="Search" /></button>
           <template #content><div class="mira-shell-tooltip__surface"><span>全局搜索</span><span class="mira-shell-shortcut-keys"><kbd v-for="(key, index) in miraShortcutKeys(miraShortcutLabel('K'))" :key="index">{{ key }}</kbd></span></div></template>
         </el-tooltip>
+        <el-tooltip popper-class="mira-tooltip mira-shortcut-tooltip mira-shell-tooltip" transition="mira-shell-hint" :show-after="350" :hide-after="0" :offset="6" :show-arrow="false" placement="bottom" :enterable="false" :disabled="helpMenuVisible" :popper-style="{ pointerEvents: 'none' }">
+          <span class="mira-shell__action-wrap">
+            <el-popover :visible="helpMenuVisible" trigger="click" placement="bottom-end" :width="190" :show-arrow="false" :offset="6" transition="mira-app-menu" popper-class="mira-shell-help-popper" @update:visible="setHelpMenuVisible" @after-enter="focusHelpMenu">
+              <template #reference>
+                <button type="button" class="mira-shell__icon-button" aria-label="帮助" aria-haspopup="menu" :aria-expanded="helpMenuVisible" @keydown.esc.prevent="helpMenuVisible = false"><AppIcon name="lucide:circle-help" /></button>
+              </template>
+              <div class="mira-shell-help" role="menu" aria-label="帮助菜单" @keydown="onHelpMenuKeydown">
+                <button type="button" role="menuitem" :disabled="helpBusy" @click="runHelp('shortcuts')"><AppIcon name="lucide:keyboard" :size="14" aria-hidden="true" /><span>键盘快捷键</span></button>
+                <button type="button" role="menuitem" :disabled="helpBusy" @click="runHelp('settings')"><AppIcon name="lucide:settings" :size="14" aria-hidden="true" /><span>设置</span></button>
+                <button type="button" role="menuitem" :disabled="helpBusy" @click="runHelp('resources')"><AppIcon name="lucide:activity" :size="14" aria-hidden="true" /><span>资源管理器</span></button>
+                <div class="mira-shell-help__separator" role="separator" />
+                <button type="button" role="menuitem" :disabled="helpBusy" @click="runHelp('feedback')"><AppIcon name="lucide:message-square" :size="14" aria-hidden="true" /><span>问题反馈</span></button>
+                <button type="button" role="menuitem" :disabled="helpBusy" @click="runHelp('about')"><AppIcon name="lucide:info" :size="14" aria-hidden="true" /><span>关于 Mira</span></button>
+                <p v-if="helpError" class="mira-shell-help__feedback" role="alert">{{ helpError }}</p>
+              </div>
+            </el-popover>
+          </span>
+          <template #content><div class="mira-shell-tooltip__surface"><span>帮助</span></div></template>
+        </el-tooltip>
         <el-tooltip popper-class="mira-tooltip mira-shortcut-tooltip mira-shell-tooltip" transition="mira-shell-hint" :show-after="350" :hide-after="0" :offset="6" :show-arrow="false" placement="bottom" :enterable="false" :popper-style="{ pointerEvents: 'none' }">
           <button type="button" class="mira-shell__icon-button" aria-label="设置" @click="openSettings"><AppIcon name="Setting" /></button>
           <template #content><div class="mira-shell-tooltip__surface"><span>设置</span><span class="mira-shell-shortcut-keys"><kbd v-for="(key, index) in miraShortcutKeys(miraShortcutLabel(','))" :key="index">{{ key }}</kbd></span></div></template>
@@ -65,7 +84,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, provide, ref } from 'vue'
 import { miraShortcutKeys, miraShortcutLabel } from '@/platform/workbenchShortcuts'
-import { useRoute, useRouter } from 'vue-router'
+import { isNavigationFailure, NavigationFailureType, useRoute, useRouter } from 'vue-router'
 import { applications, findRuntimeMicroApp } from '@/config/runtime'
 import { getAppCodeFromPath, getApplicationEntryPath, navigateToPath } from '@/config/navigation'
 import { useCommandPaletteStore } from '@/stores/commandPalette'
@@ -85,6 +104,9 @@ const appNavigation = useAppNavigationStore()
 const windowChrome = window.platform?.windowChrome ?? 'standard'
 const desktopZoomFactor = ref(window.platform?.getDesktopZoomFactor?.() ?? 1)
 const isFullScreen = ref(window.platform?.isFullScreen?.() ?? false)
+const helpMenuVisible = ref(false)
+const helpBusy = ref(false)
+const helpError = ref('')
 let removeZoomListener: (() => void) | undefined
 let removeFullScreenListener: (() => void) | undefined
 let removeAppsListener: (() => void) | undefined
@@ -98,7 +120,7 @@ onMounted(() => {
 onUnmounted(() => { removeZoomListener?.(); removeFullScreenListener?.(); removeAppsListener?.() })
 const showAppNavigation = computed(() => route.path === '/workspace/harness-react' && Boolean(appNavigation.state))
 const appMenuVisible = ref(false)
-provide('mira-shell-overlay-open', computed(() => appMenuVisible.value || commandPaletteStore.visible))
+provide('mira-shell-overlay-open', computed(() => appMenuVisible.value || helpMenuVisible.value || commandPaletteStore.visible))
 const currentAppCode = computed(() => getAppCodeFromPath(route.path))
 const currentApp = computed(() => findRuntimeMicroApp(currentAppCode.value))
 const currentAppName = computed(() => {
@@ -113,6 +135,59 @@ function switchApp(code: string) {
 
 function openSettings() {
   void router.push({ path: '/settings/general', query: { from: route.fullPath } })
+}
+
+function setHelpMenuVisible(value: boolean) {
+  helpMenuVisible.value = value
+  if (value) helpError.value = ''
+}
+
+function focusHelpMenu() {
+  document.querySelector<HTMLButtonElement>('.mira-shell-help [role="menuitem"]:not(:disabled)')?.focus()
+}
+
+function onHelpMenuKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') { event.preventDefault(); helpMenuVisible.value = false; return }
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+  const items = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')]
+  if (!items.length) return
+  event.preventDefault()
+  const current = items.indexOf(document.activeElement as HTMLButtonElement)
+  const index = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : event.key === 'ArrowDown' ? (current + 1 + items.length) % items.length : current <= 0 ? items.length - 1 : current - 1
+  items[index]?.focus()
+}
+
+async function navigateFromHelp(path: string) {
+  const target = route.path.startsWith('/settings')
+    ? { path, query: route.query }
+    : { path, query: { from: route.fullPath } }
+  const failure = await router.push(target)
+  if (isNavigationFailure(failure) && !isNavigationFailure(failure, NavigationFailureType.duplicated)) throw new Error('页面未切换')
+}
+
+async function runHelp(command: 'shortcuts' | 'settings' | 'resources' | 'feedback' | 'about') {
+  if (helpBusy.value) return
+  helpBusy.value = true
+  helpError.value = ''
+  try {
+    if (command === 'shortcuts') await navigateFromHelp('/settings/keyboard-shortcuts')
+    else if (command === 'settings') await navigateFromHelp('/settings/general')
+    else if (command === 'feedback') await navigateFromHelp('/settings/about')
+    else if (command === 'resources') {
+      const openResources = window.platform?.openResourceManager
+      if (!openResources) throw new Error('当前版本不支持资源管理器')
+      await openResources()
+    } else {
+      const windowCommand = window.platform?.windowCommand
+      if (!windowCommand) throw new Error('当前版本不支持关于窗口')
+      await windowCommand('about')
+    }
+    helpMenuVisible.value = false
+  } catch {
+    helpError.value = command === 'resources' ? '未能打开资源管理器，请重试。' : command === 'about' ? '未能打开关于 Mira，请重试。' : '未能打开页面，当前输入已保留，请重试。'
+  } finally {
+    helpBusy.value = false
+  }
 }
 </script>
 
@@ -155,6 +230,7 @@ function openSettings() {
 .mira-shell__app-switch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mira-shell__app-switch .app-icon { flex: 0 0 auto; font-size: 13px; }
 .mira-shell__icon-button { display: grid; width: 32px; height: 32px; place-items: center; padding: 0; border: 0; border-radius: var(--cp-radius-md); color: var(--cp-text-secondary); background: transparent; font-size: 14px; }
+.mira-shell__action-wrap { display: inline-flex; align-items: center; }
 .mira-shell__navigation { display: flex; flex: 0 0 auto; align-items: center; gap: 2px; }
 .mira-shell__navigation-button { display: grid; width: 28px; height: 28px; place-items: center; padding: 0; border: 0; border-radius: var(--cp-radius-md); color: var(--cp-text-secondary); background: transparent; font-size: 14px; }
 .mira-shell__new-task { display: inline-flex; width: 0; overflow: hidden; opacity: 0; pointer-events: none; transition: opacity 300ms ease-out, width 300ms ease-out; }
@@ -183,13 +259,25 @@ html.mira-native-overlay,
 .mira-native-overlay .mira-shell__canvas,
 .mira-native-overlay .app-main--micro-app { background: transparent; }
 // Keep Popper positioning on the transparent wrapper; animate the entire painted surface.
-.mira-app-switcher-popper.el-popover.el-popper { padding: 0; border: 0; background: transparent; box-shadow: none; }
-.mira-app-switcher { display: flex; flex-direction: column; gap: 2px; padding: 5px; border: 1px solid var(--cp-border); border-radius: 8px; color: var(--cp-text); background: var(--cp-bg-overlay); box-shadow: 0 8px 24px rgb(0 0 0 / .1); transform-origin: top left; --mira-app-menu-y: -4px; }
+.mira-app-switcher-popper.el-popover.el-popper,
+.mira-shell-help-popper.el-popover.el-popper { padding: 0; border: 0; background: transparent; box-shadow: none; }
+.mira-app-switcher,
+.mira-shell-help { display: flex; flex-direction: column; gap: 2px; padding: 5px; border: 1px solid var(--cp-border); border-radius: 8px; color: var(--cp-text); background: var(--cp-bg-overlay); box-shadow: 0 8px 24px rgb(0 0 0 / .1); transform-origin: top left; --mira-app-menu-y: -4px; }
+.mira-shell-help { transform-origin: top right; }
 .mira-app-switcher-popper[data-popper-placement^='top'] .mira-app-switcher { transform-origin: bottom left; --mira-app-menu-y: 4px; }
+.mira-shell-help-popper[data-popper-placement^='top'] .mira-shell-help { transform-origin: bottom right; --mira-app-menu-y: 4px; }
 .mira-app-switcher button { display: flex; width: 100%; min-height: 34px; align-items: center; gap: 10px; padding: 5px 8px; border: 0; border-radius: var(--cp-radius-sm); color: var(--cp-text); background: transparent; font-size: 13px; text-align: left; }
 .mira-app-switcher button:hover,
 .mira-app-switcher button:focus-visible,
 .mira-app-switcher button.is-current { background: var(--cp-bg-hover); outline: none; }
+.mira-shell-help button { display: flex; width: 100%; min-height: 28px; align-items: center; gap: 8px; padding: 5px 8px; border: 0; border-radius: var(--cp-radius-sm); color: var(--cp-text); background: transparent; font-size: 12px; line-height: 1.4; text-align: left; }
+.mira-shell-help button:hover:not(:disabled),
+.mira-shell-help button:focus-visible { background: var(--cp-bg-hover); outline: none; }
+.mira-shell-help button:disabled { opacity: .4; }
+.mira-shell-help button .app-icon { flex: 0 0 auto; font-size: 14px; }
+.mira-shell-help__separator { height: 1px; margin: 4px 2px; background: var(--cp-border); }
+.mira-shell-help__feedback { max-width: 240px; margin: 0; padding: 8px; color: var(--cp-text-secondary); font-size: 12px; line-height: 1.5; }
+.mira-shell-help__feedback[role='alert'] { color: var(--cp-danger); }
 .mira-app-switcher__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mira-app-switcher button .app-icon { flex: 0 0 auto; font-size: 16px; }
 .mira-app-switcher__logo { width: 18px; height: 18px; flex: 0 0 auto; object-fit: contain; }
@@ -201,8 +289,10 @@ html.mira-native-overlay,
 .mira-app-menu-enter-active { transition: opacity 150ms cubic-bezier(.16, 1, .3, 1); }
 .mira-app-menu-leave-active { transition: opacity 100ms ease-in; pointer-events: none; }
 .mira-app-menu-enter-from, .mira-app-menu-leave-to { opacity: 0; }
-.mira-app-menu-enter-active .mira-app-switcher { animation: mira-app-menu-surface-enter 150ms cubic-bezier(.16, 1, .3, 1) both; }
-.mira-app-menu-leave-active .mira-app-switcher { animation: mira-app-menu-surface-exit 100ms ease-in both; }
+.mira-app-menu-enter-active .mira-app-switcher,
+.mira-app-menu-enter-active .mira-shell-help { animation: mira-app-menu-surface-enter 150ms cubic-bezier(.16, 1, .3, 1) both; }
+.mira-app-menu-leave-active .mira-app-switcher,
+.mira-app-menu-leave-active .mira-shell-help { animation: mira-app-menu-surface-exit 100ms ease-in both; }
 @keyframes mira-app-menu-surface-enter { from { scale: .95; translate: 0 var(--mira-app-menu-y); } to { scale: 1; translate: 0 0; } }
 @keyframes mira-app-menu-surface-exit { from { scale: 1; translate: 0 0; } to { scale: .95; translate: 0 0; } }
 </style>

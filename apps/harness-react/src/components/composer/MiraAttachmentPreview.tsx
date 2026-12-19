@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import * as Tooltip from '@radix-ui/react-tooltip'
-import { useEffect, useRef, useState, type PointerEvent, type ReactElement } from 'react'
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactElement } from 'react'
 import { ArrowLeft, ArrowRight, ChevronDown, Download, FolderOpen, Image as ImageIcon, ImageOff, LoaderCircle, Minimize2, RotateCw, Video, X } from 'lucide-react'
 import type { HarnessMessageAttachment } from '../../../../../src/config/harness'
 import { isHarnessImageMediaType } from '../../../../../src/config/harness'
@@ -75,6 +75,7 @@ export function MiraAttachmentPreview({ attachment, gallery, onSave, onClose, so
   const lifetime = useRef(0)
   const currentItem = useRef(attachment?.path)
   const drag = useRef<{ id: number; x: number; y: number; offset: typeof offset } | null>(null)
+  const suppressClick = useRef(false)
   const viewRef = useRef({ scale: 1, natural: false })
   viewRef.current = { scale, natural }
   const imageMode = isHarnessImageMediaType(attachment?.mediaType)
@@ -186,6 +187,17 @@ export function MiraAttachmentPreview({ attachment, gallery, onSave, onClose, so
     drag.current = null
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
   }
+  const closeOnBackdrop = (event: MouseEvent<HTMLDivElement>) => {
+    if (!imageMode || suppressClick.current) return
+    const target = event.target as HTMLElement | null
+    if (target?.closest?.('button, a, input, select, textarea, [contenteditable="true"], .mira-attachment-preview__actions, .mira-attachment-preview__notice, .mira-attachment-preview__save-error, .mira-attachment-preview__placeholder')) return
+    if (target === image.current) return
+    const rect = image.current?.getBoundingClientRect?.()
+    if (rect && rect.width > 0 && rect.height > 0
+      && event.clientX >= rect.left && event.clientX <= rect.right
+      && event.clientY >= rect.top && event.clientY <= rect.bottom) return
+    onClose()
+  }
   if (!attachment) return null
   const zoomLabel = natural ? percentLabel(scale) : '适应窗口'
   const categoryLabel = videoMode ? '视频' : '图像'
@@ -198,7 +210,7 @@ export function MiraAttachmentPreview({ attachment, gallery, onSave, onClose, so
       <Dialog.Overlay className={`mira-attachment-preview__overlay${imageMode ? ' mira-attachment-preview__overlay--gallery' : ''}`} />
       <Dialog.Content className={`mira-attachment-preview${imageMode ? ' mira-attachment-preview--gallery' : binaryMode ? ' mira-attachment-preview--binary' : ''}`} onOpenAutoFocus={() => { restoreFocus.current = document.activeElement as HTMLElement | null }} onCloseAutoFocus={event => {
         event.preventDefault(); if (restoreFocus.current?.isConnected) restoreFocus.current.focus()
-      }} onKeyDown={event => {
+      }} onPointerDown={() => { suppressClick.current = false }} onClick={closeOnBackdrop} onKeyDown={event => {
         if (!imageMode || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); event.stopPropagation(); navigate(event.key === 'ArrowLeft' ? -1 : 1) }
       }}>
@@ -275,7 +287,10 @@ export function MiraAttachmentPreview({ attachment, gallery, onSave, onClose, so
           drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, offset }
         }} onPointerMove={event => {
           const start = drag.current
-          if (start?.id === event.pointerId) setOffset(clamp({ x: start.offset.x + event.clientX - start.x, y: start.offset.y + event.clientY - start.y }, scale))
+          if (start?.id === event.pointerId) {
+            if (Math.abs(event.clientX - start.x) > 2 || Math.abs(event.clientY - start.y) > 2) suppressClick.current = true
+            setOffset(clamp({ x: start.offset.x + event.clientX - start.x, y: start.offset.y + event.clientY - start.y }, scale))
+          }
         }} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={() => { drag.current = null }}>
           {imageMode ? item?.error || decodeError ? <div className="mira-attachment-preview__notice" role="alert"><ImageOff size={24} /><p>{item?.error || '图片无法解码，请重试或切换其他图片。'}</p><button type="button" onClick={() => { setImageState(undefined); setAttempt(previous => previous + 1); item?.onRetry?.() }}><RotateCw size={14} />重试</button></div>
             : value && imageSrc ? <>{placeholderSrc && !decoded && <img className="mira-attachment-preview__placeholder" src={placeholderSrc} alt="" aria-hidden="true" draggable={false} onError={event => { event.currentTarget.hidden = true }} />}<img key={`${item.path}:${attempt}:${sourceIndex}`} ref={image} src={imageSrc} alt={item.name} draggable={false} decoding="async" onLoad={() => { fitView(); setImageState({ attachment: value, attempt, failed: false }) }} onError={() => { if (sourceIndex + 1 < imageSources.length) setSourceState({ path: item.path, attempt, index: sourceIndex + 1 }); else setImageState({ attachment: value, attempt, failed: true }) }} className={natural ? 'is-natural' : undefined} style={{ visibility: decoded ? 'visible' : 'hidden', transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})` }} />{!decoded && <LoaderCircle size={24} className="mira-attachment-preview__loading animate-spin" aria-label="正在加载图片" />}</>

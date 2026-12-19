@@ -32,7 +32,7 @@ import { TerminalPanel } from '../apps/harness-react/src/components/workspace/Te
 import { MiraBottomTerminal } from '../apps/harness-react/src/components/workspace/MiraBottomTerminal'
 import { MiraBrowserPanel } from '../apps/harness-react/src/components/workspace/MiraBrowserPanel'
 import { WorkspaceEditorButton } from '../apps/harness-react/src/components/workspace/WorkspaceEditorButton'
-import { MiraWorkbenchHelp } from '../apps/harness-react/src/components/workbench/MiraWorkbenchHelp'
+import { SidebarActionHint } from '../apps/harness-react/src/components/session/SidebarCollectionSection'
 import type { MiraAppNavigationCommand, MiraAppNavigationSnapshot, MiraAppNavigationState, MiraAppNavigationTarget } from '../src/platform/appNavigation'
 
 const hooks = vi.hoisted(() => ({ cursor: 0, dirty: false, slots: [] as Array<{ value?: unknown; deps?: readonly unknown[]; cleanup?: () => void }>, effects: [] as Array<() => void> }))
@@ -150,15 +150,16 @@ describe('first-screen navigation owns each awaited transition', () => {
     view.unmount()
   })
 
-  it('uses the ZCode draft and task header action order without an editor on an unsent task', async () => {
+  it('keeps the editor before the thread actions and no longer renders help inside Harness', async () => {
     const { controller } = fixture(), view = mount(controller); await view.drain()
     const actions = () => React.Children.toArray(view.props(p => String(p.className).startsWith('harness-thread-header__actions')).children as React.ReactNode).filter(React.isValidElement)
     expect(actions().some(element => element.type === WorkspaceEditorButton)).toBe(false)
-    expect(actions()[0].type).toBe(MiraWorkbenchHelp)
+    expect(actions().some(element => element.type === SidebarActionHint && element.props.title === '帮助')).toBe(false)
+    expect(actions()[0].type).toBe(SidebarActionHint)
     controller.getSnapshot().messages = [{ id: 'user', role: 'user', content: '已有任务', createdAt: 1 }]
     view.render(); await view.drain()
     expect(actions()[0].type).toBe(WorkspaceEditorButton)
-    expect(actions()[1].type).toBe(MiraWorkbenchHelp)
+    expect(actions()[1].type).toBe(SidebarActionHint)
     controller.getSnapshot().messages = []
     view.render(); await view.drain()
     expect(actions().some(element => element.type === WorkspaceEditorButton)).toBe(false)

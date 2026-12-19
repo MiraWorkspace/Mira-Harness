@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { defineComponent, h, nextTick, reactive } from 'vue'
+import { cloneVNode, defineComponent, h, isVNode, nextTick, reactive, type VNode } from 'vue'
 import App from '../src/app/App.vue'
 import Layout from '../src/layouts/index.vue'
 import { useAppNavigationStore } from '../src/stores/appNavigation'
-import { createVueNodeRenderer, withVueClientRender } from './helpers/vueNodeRenderer'
+import { createVueNodeRenderer, withVueClientRender, type VueTestNode } from './helpers/vueNodeRenderer'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
-const environment = vi.hoisted(() => ({ api: undefined as any, route: { path: '/workspace/harness-react', fullPath: '/workspace/harness-react', query: {} }, push: vi.fn(), search: vi.fn(), toggleTheme: vi.fn(), close: undefined as undefined | (() => void), removeClose: vi.fn(), windowCommand: vi.fn(async () => undefined) }))
+const environment = vi.hoisted(() => ({ api: undefined as any, route: { path: '/workspace/harness-react', fullPath: '/workspace/harness-react', query: {} }, push: vi.fn(), search: vi.fn(), toggleTheme: vi.fn(), close: undefined as undefined | (() => void), removeClose: vi.fn(), windowCommand: vi.fn(async () => undefined), openResources: vi.fn(async () => undefined) }))
 vi.mock('vue-router', async importOriginal => ({ ...await importOriginal<typeof import('vue-router')>(), useRouter: () => ({ currentRoute: { value: environment.route }, push: environment.push }), useRoute: () => environment.route }))
 vi.mock('@/stores/theme', () => ({ useThemeStore: () => ({ toggleThemeModeWithTransition: environment.toggleTheme }) }))
 vi.mock('@/stores/layout', () => ({ useLayoutStore: () => ({ config: { componentSize: 'default' } }) }))
@@ -30,7 +30,17 @@ let documentEvents: EventTarget, modals: { selector: string; getClientRects(): u
 const components = {
   RouterView: { render: () => null }, AppIcon: { render: () => null },
   ElConfigProvider: defineComponent({ props: ['size'], setup: (_props, { slots }) => () => slots.default?.() }),
-  ElPopover: defineComponent({ props: ['visible'], setup: (props, { slots }) => () => h('div', [slots.reference?.(), props.visible ? slots.default?.() : null]) }),
+  ElPopover: defineComponent({
+    props: ['visible'], emits: ['update:visible'],
+    setup(props, { slots, emit }) {
+      return () => {
+        const raw = slots.reference?.()
+        const reference = Array.isArray(raw) ? raw[0] : raw
+        const trigger = isVNode(reference) ? cloneVNode(reference as VNode, { onClick: () => emit('update:visible', !props.visible) }) : reference
+        return h('div', [trigger, props.visible ? slots.default?.() : null])
+      }
+    },
+  }),
   ElTooltip: defineComponent({ props: ['content'], setup: (props, { slots }) => () => h('span', { 'data-tooltip': props.content }, [slots.default?.(), slots.content?.()]) }),
 }
 const navigationState = (overrides = {}) => ({ type: 'mira:app-navigation-state', revision: 2, canGoBack: true, canGoForward: true, busy: false, snapshot: { entries: [{ kind: 'conversation', sessionId: 'a' }, { kind: 'extensions' }], cursor: 1, detached: false }, ...overrides })
@@ -50,13 +60,13 @@ function connect() {
 beforeEach(() => {
   environment.api = undefined
   setActivePinia(createPinia()); environment.route = reactive({ path: '/workspace/harness-react', fullPath: '/workspace/harness-react', query: {} })
-  environment.push.mockClear(); environment.search.mockClear(); environment.toggleTheme.mockClear(); modals = []
+  environment.push.mockReset(); environment.search.mockClear(); environment.toggleTheme.mockClear(); modals = []
   documentEvents = new EventTarget()
   vi.stubGlobal('Element', class {})
   vi.stubGlobal('document', Object.assign(documentEvents, { activeElement: null, querySelectorAll: (selectors: string) => modals.filter(node => selectors.split(',').map(value => value.trim()).includes(node.selector)) }))
   vi.stubGlobal('navigator', { platform: 'MacIntel' })
-  environment.close = undefined; environment.removeClose.mockClear(); environment.windowCommand.mockClear()
-  vi.stubGlobal('window', Object.assign(new EventTarget(), { platform: { windowChrome: 'macos-overlay', onWindowNavigate: () => () => undefined, onWindowCloseContext: (listener: () => void) => { environment.close = listener; return environment.removeClose }, windowCommand: environment.windowCommand } }))
+  environment.close = undefined; environment.removeClose.mockClear(); environment.windowCommand.mockReset(); environment.openResources.mockReset()
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { platform: { windowChrome: 'macos-overlay', onWindowNavigate: () => () => undefined, onWindowCloseContext: (listener: () => void) => { environment.close = listener; return environment.removeClose }, windowCommand: environment.windowCommand, openResourceManager: environment.openResources } }))
 })
 afterEach(() => { for (const app of mounts.splice(0)) app.unmount(); vi.unstubAllGlobals() })
 
@@ -236,6 +246,114 @@ describe('Shell navigation controls', () => {
     ;(buttons.find(node => node.props['aria-label'] === '全局搜索')!.props.onClick as () => void)(); expect(environment.search).toHaveBeenCalledOnce()
     ;(buttons.find(node => node.props['aria-label'] === '设置')!.props.onClick as () => void)()
     expect(environment.push).toHaveBeenCalledWith({ path: '/settings/general', query: { from: '/workspace/harness-react' } })
+  })
+})
+
+describe('Shell help menu', () => {
+  const text = (node: VueTestNode): string => node.text + node.children.map(text).join('')
+  const flush = async () => { for (let index = 0; index < 5; index++) { await Promise.resolve(); await nextTick() } }
+  const helpButton = (renderer: ReturnType<typeof mount>) => renderer.all().find(node => node.type === 'button' && node.props['aria-label'] === '帮助')!
+  const openHelp = async (renderer: ReturnType<typeof mount>) => {
+    ;(helpButton(renderer).props.onClick as () => void)()
+    await flush()
+  }
+  const helpItem = (renderer: ReturnType<typeof mount>, label: string) => renderer.all().find(node => node.type === 'button' && node.props.role === 'menuitem' && text(node) === label)!
+  const clickHelp = async (renderer: ReturnType<typeof mount>, label: string) => {
+    await (helpItem(renderer, label).props.onClick as () => unknown)()
+    await flush()
+  }
+  const menuOpen = (renderer: ReturnType<typeof mount>) => renderer.all().some(node => node.props.role === 'menu' && node.props['aria-label'] === '帮助菜单')
+
+  it('places help between global search and settings in the shell toolbar', () => {
+    const renderer = mount(ActualLayout)
+    const labels = renderer.all().filter(node => node.type === 'button' && ['全局搜索', '帮助', '设置'].includes(String(node.props['aria-label']))).map(node => node.props['aria-label'])
+    expect(labels).toEqual(['全局搜索', '帮助', '设置'])
+  })
+
+  it('opens settings pages with the current return path and closes the menu after navigating', async () => {
+    const renderer = mount(ActualLayout)
+    for (const [label, path] of [['键盘快捷键', '/settings/keyboard-shortcuts'], ['设置', '/settings/general'], ['问题反馈', '/settings/about']] as const) {
+      await openHelp(renderer)
+      expect(menuOpen(renderer)).toBe(true)
+      await clickHelp(renderer, label)
+      expect(environment.push).toHaveBeenLastCalledWith({ path, query: { from: '/workspace/harness-react' } })
+      expect(menuOpen(renderer)).toBe(false)
+    }
+    expect(environment.push).toHaveBeenCalledTimes(3)
+  })
+
+  it('preserves existing settings return parameters when already inside settings', async () => {
+    environment.route = reactive({ path: '/settings/general', fullPath: '/settings/general?from=%2Fworkspace%2Fharness-react', query: { from: '/workspace/harness-react' } })
+    const renderer = mount(ActualLayout)
+    await openHelp(renderer)
+    await clickHelp(renderer, '问题反馈')
+    expect(environment.push).toHaveBeenCalledExactlyOnceWith({ path: '/settings/about', query: { from: '/workspace/harness-react' } })
+  })
+
+  it('opens the resource manager and About without navigating, keeping the menu open until retry succeeds', async () => {
+    environment.openResources.mockRejectedValueOnce(new Error('failed')).mockResolvedValueOnce(undefined)
+    environment.windowCommand.mockRejectedValueOnce(new Error('failed')).mockResolvedValueOnce(undefined)
+    const renderer = mount(ActualLayout)
+    await openHelp(renderer)
+    await clickHelp(renderer, '资源管理器')
+    expect(environment.openResources).toHaveBeenCalledOnce()
+    expect(environment.push).not.toHaveBeenCalled()
+    expect(renderer.all().find(node => node.props.role === 'alert')?.text).toBe('未能打开资源管理器，请重试。')
+    expect(menuOpen(renderer)).toBe(true)
+    await clickHelp(renderer, '资源管理器')
+    expect(environment.openResources).toHaveBeenCalledTimes(2)
+    expect(menuOpen(renderer)).toBe(false)
+
+    await openHelp(renderer)
+    await clickHelp(renderer, '关于 Mira')
+    expect(environment.windowCommand).toHaveBeenLastCalledWith('about')
+    expect(environment.push).not.toHaveBeenCalled()
+    expect(renderer.all().find(node => node.props.role === 'alert')?.text).toBe('未能打开关于 Mira，请重试。')
+    expect(menuOpen(renderer)).toBe(true)
+    await clickHelp(renderer, '关于 Mira')
+    expect(environment.windowCommand).toHaveBeenCalledTimes(2)
+    expect(menuOpen(renderer)).toBe(false)
+  })
+
+  it('keeps navigation feedback after a rejected or aborted route change and allows retry', async () => {
+    environment.push.mockRejectedValueOnce(new Error('route rejected'))
+    const renderer = mount(ActualLayout)
+    await openHelp(renderer)
+    await clickHelp(renderer, '设置')
+    expect(renderer.all().find(node => node.props.role === 'alert')?.text).toBe('未能打开页面，当前输入已保留，请重试。')
+    expect(menuOpen(renderer)).toBe(true)
+    await clickHelp(renderer, '设置')
+    expect(environment.push).toHaveBeenCalledTimes(2)
+    expect(menuOpen(renderer)).toBe(false)
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: ['/workspace/harness-react', '/settings/general'].map(path => ({ path, component: { render: () => null } })),
+    })
+    await router.push('/workspace/harness-react')
+    router.beforeEach(() => false)
+    environment.push.mockResolvedValueOnce(await router.push('/settings/general'))
+    await openHelp(renderer)
+    await clickHelp(renderer, '设置')
+    expect(renderer.all().find(node => node.props.role === 'alert')?.text).toBe('未能打开页面，当前输入已保留，请重试。')
+    expect(menuOpen(renderer)).toBe(true)
+  })
+
+  it('disables menu items and ignores repeat clicks while an action is pending', async () => {
+    let finish!: () => void
+    environment.push.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
+    const renderer = mount(ActualLayout)
+    await openHelp(renderer)
+    const pending = helpItem(renderer, '设置').props.onClick as () => unknown
+    void pending()
+    await flush()
+    expect(renderer.all().filter(node => node.type === 'button' && node.props.role === 'menuitem').every(node => node.props.disabled === true)).toBe(true)
+    ;(helpItem(renderer, '问题反馈').props.onClick as () => unknown)()
+    await flush()
+    expect(environment.push).toHaveBeenCalledTimes(1)
+    finish()
+    await flush()
+    expect(menuOpen(renderer)).toBe(false)
   })
 })
 
