@@ -36,11 +36,11 @@ Conversations, configuration, memory, and run history stay on your computer. Con
 
 ## Features
 
-### Preparing v0.1.1-beta.1
+### Preparing v0.1.1-beta.2
 
-This is the first beta of `0.1.1`, continuing from `v0.1.0-beta.3`; the source version is `0.1.1-beta.1`. It adds desktop auto-update with manual checks, configurable check intervals, optional background downloads, a ready-to-install prompt, system installer handoff for DMG and NSIS packages, and automatic installer cleanup after upgrading. Windows attachment previews now also support system application selection and launch, matching macOS. Workbench is released independently and keeps its own version number.
+This is the second beta of `0.1.1`, continuing from `v0.1.1-beta.1`; the source version is `0.1.1-beta.2`. Update downloads can now be canceled, and common network and installer errors are translated into actionable Chinese messages. Model configuration and the composer now use dynamic reasoning-effort levels discovered for each model, including custom levels. Settings pages use consistent segmented controls, the top toolbar has a new Help menu, and image attachment previews close when clicking the backdrop. Workbench is released independently and keeps its own version number.
 
-See the [v0.1.1-beta.1 release notes](docs/releases/v0.1.1-beta.1.md) (Chinese) for changes, upgrade guidance, and installer acceptance requirements. Refer to the actual GitHub Release notes and assets for installer availability and signing status.
+See the [v0.1.1-beta.2 release notes](docs/releases/v0.1.1-beta.2.md) (Chinese) for changes, upgrade guidance, and installer acceptance requirements. Refer to the actual GitHub Release notes and assets for installer availability and signing status.
 
 ### Tasks and agent collaboration
 

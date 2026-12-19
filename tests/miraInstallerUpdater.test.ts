@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const host = vi.hoisted(() => ({
   app: {
-    getVersion: () => '0.1.1-beta.1',
+    getVersion: () => '0.1.1-beta.2',
     getName: () => 'Mira',
     getAppPath: () => '/tmp/mira-test-app',
     isPackaged: true,
@@ -35,7 +35,7 @@ it('downloads the DMG from a macOS update manifest instead of the ZIP', async ()
   const content = Buffer.from('dmg-content')
   const called: URL[] = []
   const adapter = {
-    version: '0.1.1-beta.1',
+    version: '0.1.1-beta.2',
     name: 'Mira',
     isPackaged: true,
     appUpdateConfigPath: config,
