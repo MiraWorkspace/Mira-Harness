@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import type { AutomationOverview, AutomationRun, AutomationRunSnapshot, AutomationRunSource, AutomationRunStatus, AutomationTarget, AutomationTask, AutomationTaskInput, AutomationTrigger, ModelSelection, PermissionMode } from '../../src/config/harness'
+import { isThinkingLevel } from '../../src/config/modelEfforts'
 
 type TaskRow = {
   id: string
@@ -95,6 +96,7 @@ export class AutomationStore {
     if (!input.projectId) throw new Error('请选择项目')
     if (!prompt) throw new Error('请填写任务 Prompt')
     if (!input.model?.providerId || !input.model.modelId) throw new Error('请选择模型')
+    if (input.model.thinkingLevel !== undefined && !isThinkingLevel(input.model.thinkingLevel)) throw new Error('推理强度无效')
     if (!['default', 'auto-approve', 'full'].includes(input.permissionMode)) throw new Error('任务权限无效')
     if (input.trigger.type === 'cron' && !input.trigger.expression.trim()) throw new Error('请填写 Cron 表达式')
     if (input.trigger.type === 'once' && input.trigger.scheduledAt <= Date.now()) throw new Error('一次性任务的执行时间必须晚于当前时间')

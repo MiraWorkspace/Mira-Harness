@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
-import { COMPOSER_REASONING_CHOICES } from '../../lib/model-reasoning'
+import type { ModelReasoningOption } from '../../lib/model-reasoning'
 
 const particles = [
   [9, 31, 2.6, 0], [18, 69, 3.2, -1.3], [29, 25, 3.8, -0.8], [38, 60, 2.8, -2],
@@ -8,8 +8,8 @@ const particles = [
 
 const burstDots = [[-31, -6], [-27, -23], [-16, -34], [0, -39], [18, -34], [30, -23], [39, -8], [40, 9], [31, 24], [17, 36], [0, 40], [-17, 34], [-28, 23], [-36, 9]]
 
-export function ComposerThoughtSlider({ value, disabled, onChange }: { value: string; disabled: boolean; onChange: (value: string) => void }) {
-  const index = Math.max(0, COMPOSER_REASONING_CHOICES.findIndex(choice => choice.value === value))
+export function ComposerThoughtSlider({ choices, value, disabled, onChange }: { choices: readonly ModelReasoningOption[]; value: string; disabled: boolean; onChange: (value: string) => void }) {
+  const index = Math.max(0, choices.findIndex(choice => choice.value === value))
   const [dragPosition, setDragPosition] = useState<number | null>(null)
   const [burst, setBurst] = useState(0)
   const drag = useRef<{ pointerId: number; index: number; position: number; width: number } | null>(null)
@@ -18,8 +18,8 @@ export function ComposerThoughtSlider({ value, disabled, onChange }: { value: st
   const currentIndex = useRef(index)
   currentIndex.current = index
   useEffect(() => () => window.clearTimeout(burstTimer.current), [])
-  const position = dragPosition ?? index / (COMPOSER_REASONING_CHOICES.length - 1)
-  const maximum = COMPOSER_REASONING_CHOICES.length - 1
+  const maximum = Math.max(0, choices.length - 1)
+  const position = dragPosition ?? (maximum ? index / maximum : 1)
   const visualIndex = drag.current?.index ?? index
   const move = (event: PointerEvent<HTMLInputElement>) => {
     if (!drag.current || drag.current.pointerId !== event.pointerId) return
@@ -29,7 +29,8 @@ export function ComposerThoughtSlider({ value, disabled, onChange }: { value: st
     drag.current.position = next
     setDragPosition(next)
     const nextIndex = Math.round(next * maximum)
-    if (nextIndex !== drag.current.index) { drag.current.index = nextIndex; onChange(COMPOSER_REASONING_CHOICES[nextIndex].value) }
+    const choice = choices[nextIndex]
+    if (choice && nextIndex !== drag.current.index) { drag.current.index = nextIndex; onChange(choice.value) }
   }
   const fireBurst = () => {
     burstPending.current = false
@@ -47,14 +48,15 @@ export function ComposerThoughtSlider({ value, disabled, onChange }: { value: st
       else burstTimer.current = window.setTimeout(fireBurst, 460)
     }
   }
-  return <div className="mira-thought-slider" data-dragging={dragPosition !== null || undefined} data-level={visualIndex} style={{ '--mira-thought-position': position } as CSSProperties}>
+  if (choices.length < 2) return null
+  return <div className="mira-thought-slider" data-dragging={dragPosition !== null || undefined} data-max={visualIndex === maximum || undefined} style={{ '--mira-thought-position': position } as CSSProperties}>
     <div className="mira-thought-slider__track" aria-hidden="true">
-      {visualIndex !== maximum && <div className="mira-thought-slider__ticks">{COMPOSER_REASONING_CHOICES.map((choice, i) => <i key={choice.value} data-filled={visualIndex > 0 && i / maximum <= position || undefined} style={{ left: `calc(17px + (100% - 34px) * ${i / maximum})` }} />)}</div>}
+      {visualIndex !== maximum && <div className="mira-thought-slider__ticks">{choices.map((choice, i) => <i key={choice.value} data-filled={visualIndex > 0 && i / maximum <= position || undefined} style={{ left: `calc(17px + (100% - 34px) * ${i / maximum})` }} />)}</div>}
       {visualIndex > 0 && <div className="mira-thought-slider__fill">{visualIndex === maximum && <div className="mira-thought-slider__particles">{particles.map(([x, y, duration, delay], i) => <i key={i} style={{ left: `${x}%`, top: `${y}%`, animationDuration: `${duration}s`, animationDelay: `${delay}s` }} />)}</div>}</div>}
     </div>
     <div className="mira-thought-slider__thumb" aria-hidden="true" onTransitionEnd={event => { if (event.propertyName === 'left' && burstPending.current) fireBurst() }} />
     {burst > 0 && <div key={burst} className="mira-thought-slider__burst" aria-hidden="true" data-testid="thought-burst">{burstDots.map(([x, y], i) => <i key={i} style={{ '--burst-x': `${x}px`, '--burst-y': `${y}px`, '--burst-delay': `${(i % 3) * 15}ms` } as CSSProperties} />)}</div>}
-    <input type="range" aria-label="思考强度" aria-valuetext={COMPOSER_REASONING_CHOICES[index].label} min={0} max={maximum} step={1} value={index} disabled={disabled} onChange={event => { const next = Number(event.target.value); onChange(COMPOSER_REASONING_CHOICES[next].value); if (next === maximum && index !== maximum && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) setBurst(current => current + 1) }} onPointerDown={event => {
+    <input type="range" aria-label="思考强度" aria-valuetext={choices[index].label} min={0} max={maximum} step={1} value={index} disabled={disabled} onChange={event => { const next = Number(event.target.value), choice = choices[next]; if (!choice) return; onChange(choice.value); if (next === maximum && index !== maximum && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) setBurst(current => current + 1) }} onPointerDown={event => {
       if (disabled || event.button !== 0) return
       event.preventDefault(); event.currentTarget.focus()
       burstPending.current = false; window.clearTimeout(burstTimer.current)

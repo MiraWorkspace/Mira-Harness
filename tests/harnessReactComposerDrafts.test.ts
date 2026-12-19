@@ -272,10 +272,16 @@ describe('React Harness composer draft preferences', () => {
 
   it('round-trips only the bounded public recovery DTO and keeps session ownership', () => {
     const item = { id: 'withdrawn', submissionId: 'submission', sessionId: 'session', text: '撤回待恢复', references: [{ path: 'README.md', name: 'README.md', content: 'secret file' }], selection: { providerId: 'provider', modelId: 'model', thinkingLevel: 'high', apiKey: 'secret key' }, planning: true, permissionMode: 'default', createdAt: 2, provider: { apiKey: 'secret provider' } }
-    const restored = readComposerDrafts({ recoveries: { session: [item, item], other: [item], corrupt: [null, { ...item, sessionId: 'corrupt', selection: { providerId: 'provider', modelId: 'model', thinkingLevel: 'impossible' } }] } })
+    const restored = readComposerDrafts({ recoveries: { session: [item, item], other: [item], corrupt: [null, { ...item, sessionId: 'corrupt', selection: { providerId: 'provider', modelId: 'model', thinkingLevel: 'not valid!' } }] } })
     expect(restored.recoveries).toEqual({ session: [{ ...item, references: [{ path: 'README.md', name: 'README.md' }], selection: { providerId: 'provider', modelId: 'model', thinkingLevel: 'high' }, provider: undefined }] })
     expect(JSON.stringify(restored)).not.toContain('secret')
     expect(serializeComposerDrafts(restored).recoveries).toEqual(restored.recoveries)
+  })
+
+  it('keeps syntactically valid external effort tokens for model-aware resolution later', () => {
+    const item = { id: 'external', submissionId: 'submission', sessionId: 'session', text: '外部档位', references: [], selection: { providerId: 'provider', modelId: 'model', thinkingLevel: 'ultra' }, planning: false, permissionMode: 'default', createdAt: 1 }
+    expect(readComposerDrafts({ recoveries: { session: [item] } }).recoveries?.session[0]?.selection.thinkingLevel).toBe('ultra')
+    expect(readComposerDrafts({ submissions: { session: item } }).submissions?.session?.selection.thinkingLevel).toBe('ultra')
   })
 
   it('keeps local recovery clears against delayed preference hydration and enforces the shared size limit', () => {
@@ -290,7 +296,7 @@ describe('React Harness composer draft preferences', () => {
 
   it('persists only the public submission intent and honors a local successful clear', () => {
     const submission = { id: 'submission', text: '等待确认', references: [{ path: 'README.md', name: 'README.md', content: 'secret file' }], selection: { providerId: 'provider', modelId: 'model', thinkingLevel: 'medium', apiKey: 'secret key' }, planning: false }
-    const saved = readComposerDrafts({ submissions: { session: submission, corrupt: { ...submission, id: '', selection: { providerId: 'p', modelId: 'm', thinkingLevel: 'bad' } } } })
+    const saved = readComposerDrafts({ submissions: { session: submission, corrupt: { ...submission, id: '', selection: { providerId: 'p', modelId: 'm', thinkingLevel: 'bad!' } } } })
     expect(saved.submissions).toEqual({ session: { ...submission, references: [{ path: 'README.md', name: 'README.md' }], selection: { providerId: 'provider', modelId: 'model', thinkingLevel: 'medium' } } })
     expect(JSON.stringify(saved)).not.toContain('secret')
     expect(serializeComposerDrafts(saved).submissions).toEqual(saved.submissions)

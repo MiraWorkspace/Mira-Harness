@@ -27,6 +27,7 @@ export interface MiraModelOption {
   modelId: string
   modelName?: string
   reasoning: boolean
+  efforts?: string[]
   multimodal?: boolean
 }
 

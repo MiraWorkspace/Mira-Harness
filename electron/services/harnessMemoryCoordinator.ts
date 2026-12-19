@@ -3,6 +3,7 @@ import { Type, createModels } from '@earendil-works/pi-ai'
 import type { WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { providerModel, type HarnessEvent, type HarnessMessage, type HarnessRunActivity, type HarnessSession, type MemoryCandidate, type MemorySensitivity, type ModelSelection } from '../../src/config/harness'
+import { piThinkingLevelForModel, type PiThinkingLevel } from '../../src/config/modelEfforts'
 import type { PlatformDatabase } from '../storage/database'
 import { classifyMemoryContent, type MemoryScope } from '../storage/fileMemoryStore'
 import type { ToolDescriptor } from './harnessPermissionPolicy'
@@ -95,12 +96,12 @@ export class HarnessMemoryCoordinator {
     const { provider, apiKey } = options.requireProvider(selection)
     const modelConfig = providerModel(provider, selection!.modelId)!
     const { model, models } = createHarnessModelProvider(provider, modelConfig, apiKey, { sessionId, source: 'memory', store: this.database.modelTrace })
-    const task = this.saveLongTerm(sender, sessionId, models, model, modelConfig.reasoning ? selection!.thinkingLevel || 'medium' : 'off', options.toAgentMessage)
+    const task = this.saveLongTerm(sender, sessionId, models, model, piThinkingLevelForModel(modelConfig, selection!.thinkingLevel), options.toAgentMessage)
     this.track(sessionId, task)
     await task
   }
 
-  scheduleAutoSave(sender: WebContents | undefined, sessionId: string, models: ReturnType<typeof createModels>, model: any, thinkingLevel: string, toAgentMessage: (message: HarnessMessage, model: { api: string, provider: string, id: string }) => unknown) {
+  scheduleAutoSave(sender: WebContents | undefined, sessionId: string, models: ReturnType<typeof createModels>, model: any, thinkingLevel: PiThinkingLevel, toAgentMessage: (message: HarnessMessage, model: { api: string, provider: string, id: string }) => unknown) {
     const task = this.saveLongTerm(sender, sessionId, models, model, thinkingLevel, toAgentMessage).catch(() => undefined)
     this.track(sessionId, task)
   }
@@ -253,7 +254,7 @@ export class HarnessMemoryCoordinator {
     return { requestId, approved: await promise }
   }
 
-  private async saveLongTerm(sender: WebContents | undefined, sessionId: string, models: ReturnType<typeof createModels>, model: any, thinkingLevel: string, toAgentMessage: (message: HarnessMessage, model: { api: string, provider: string, id: string }) => unknown) {
+  private async saveLongTerm(sender: WebContents | undefined, sessionId: string, models: ReturnType<typeof createModels>, model: any, thinkingLevel: PiThinkingLevel, toAgentMessage: (message: HarnessMessage, model: { api: string, provider: string, id: string }) => unknown) {
     if (!this.database.memories.enabled()) return
     const session = this.database.harness.getSession(sessionId)
     if (!session.messages.some(message => message.role === 'assistant') || !session.messages.some(message => message.role === 'user')) return
@@ -275,7 +276,7 @@ export class HarnessMemoryCoordinator {
         undefined,
         `${scope === 'project' ? 'project' : 'global'} memory extraction. Return JSON only: {"decision":"save"|"no_memory","sensitivity":"none"|"personal"|"secret","content":"...","redactedContent":"..."}. Save only durable facts. Exclude credentials, tokens, passwords, private keys, addresses, health, financial and transient details. For personal data, provide a safe redactedContent. If no durable fact should be saved, return decision no_memory.`,
         undefined,
-        thinkingLevel as any,
+        thinkingLevel,
       )
       if (!result.ok) throw new Error(result.error instanceof Error ? result.error.message : '自动提炼记忆失败')
       const extracted = parseMemoryExtraction(result.value.text)

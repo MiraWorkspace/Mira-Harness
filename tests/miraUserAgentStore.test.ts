@@ -172,11 +172,18 @@ describe('Mira user Agent metadata parsing', () => {
     ['injectAgentsMd: 1\n', 'injectAgentsMd'],
     ['color: beige\n', 'color'],
     ['modelSelection: {providerId: fixture}\n', 'modelSelection'],
-    ['modelSelection: {providerId: fixture, modelId: model, thinkingLevel: ultra}\n', 'modelSelection'],
+    ['modelSelection: {providerId: fixture, modelId: model, thinkingLevel: Ultra}\n', 'modelSelection'],
     ['modelSelection: {providerId: fixture, modelId: model, apiKey: secret}\n', 'modelSelection'],
     ['tools: [Agent, Grep]\n', 'Agent、Grep'],
     ['disallowedTools: [Unknown]\n', 'disallowedTools'],
   ])('rejects invalid configuration without silently executing defaults', (fields, reason) => {
     expect(parseMiraUserAgent(profile('code-review', fields)).unavailableReason).toContain(reason)
+  })
+  it('accepts bounded external effort tokens and leaves model support to the host', () => {
+    for (const thinkingLevel of ['none', 'minimal', 'xhigh', 'max', 'ultra', 'custom.effort']) {
+      const source = profile('code-review', `modelSelection: {providerId: fixture, modelId: model, thinkingLevel: ${thinkingLevel}}\n`)
+      expect(parseMiraUserAgent(source)).toMatchObject({ modelSelection: { providerId: 'fixture', modelId: 'model', thinkingLevel } })
+      expect(parseMiraUserAgent(source).unavailableReason).toBeUndefined()
+    }
   })
 })

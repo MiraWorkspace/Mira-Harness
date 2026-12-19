@@ -4,6 +4,7 @@ import { DEFAULT_PERMISSION_CONFIG, type AutomationRun, type AutomationTask, typ
 import { AutomationSelect } from '../apps/harness-react/src/components/automations/AutomationControls'
 import { AutomationEditor } from '../apps/harness-react/src/components/automations/AutomationEditor'
 import { AutomationRunHistory } from '../apps/harness-react/src/components/automations/AutomationRunHistory'
+import { AutomationComposerToolbar } from '../apps/harness-react/src/components/automations/AutomationComposerToolbar'
 import { newAutomationForm, type AutomationForm } from '../apps/harness-react/src/components/automations/automation-form'
 import type { AutomationsHost } from '../apps/harness-react/src/components/automations/automation-host'
 
@@ -11,6 +12,7 @@ const hooks = vi.hoisted(() => ({ cursor: 0, dirty: false, slots: [] as Array<{ 
 vi.mock('react', async original => ({
   ...await original<typeof import('react')>(),
   useState: (initial: unknown) => { const slot = hooks.slots[hooks.cursor++] ??= { value: typeof initial === 'function' ? initial() : initial }; return [slot.value, (value: unknown) => { const next = typeof value === 'function' ? value(slot.value) : value; if (!Object.is(next, slot.value)) { slot.value = next; hooks.dirty = true } }] },
+  useRef: (initial: unknown) => (hooks.slots[hooks.cursor++] ??= { value: { current: initial } }).value,
   useEffect: (callback: () => (() => void) | undefined, deps: readonly unknown[]) => { const slot = hooks.slots[hooks.cursor++] ??= {}; if (slot.deps && deps.length === slot.deps.length && deps.every((value, index) => Object.is(value, slot.deps![index]))) return; slot.deps = deps; hooks.effects.push(() => { slot.cleanup?.(); slot.cleanup = callback() }) },
 }))
 const project: HarnessProject = { id: 'project', name: 'Project', directory: '/project', directoryExists: true, createdAt: 1, updatedAt: 1 }
@@ -23,15 +25,27 @@ function find(tree: React.ReactNode, match: (props: Record<string, any>) => bool
   const walk = (node: React.ReactNode) => { if (Array.isArray(node)) return node.forEach(walk); if (!React.isValidElement<Record<string, any>>(node)) return; if (!found && match(node.props)) found = node.props; walk(node.props.children) }
   walk(tree); if (!found) throw new Error('Automation field not found'); return found
 }
-function editorFixture() {
+function treeText(node: React.ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(treeText).join('')
+  return React.isValidElement<Record<string, any>>(node) ? treeText(node.props.children) : ''
+}
+function editorFixture(providerList: ModelProviderSummary[] = [provider]) {
   const host = { getAutomationNextRuns: vi.fn(async () => [Date.now() + 10000]) }
-  let form = { ...newAutomationForm([project], [provider]), name: '任务', prompt: '任务正文' }, active = true, readOnly = false, tree: React.ReactElement
+  let form = { ...newAutomationForm([project], providerList), name: '任务', prompt: '任务正文' }, active = true, readOnly = false, tree: React.ReactElement
   const onSave = vi.fn(), onManageModels = vi.fn(), onReady = vi.fn(), onChange = vi.fn((next: AutomationForm) => { form = next; hooks.dirty = true })
-  const render = () => { hooks.cursor = 0; hooks.dirty = false; tree = AutomationEditor({ host: host as unknown as AutomationsHost, form, projects: [project, otherProject], sessions: [session], providers: [provider], permission: { ...DEFAULT_PERMISSION_CONFIG, fullAccessEnabled: false }, saving: false, readOnly, active, error: '', onChange, onSave, onManageModels, onReady }); hooks.effects.splice(0).forEach(effect => effect()) }
+  const render = () => { hooks.cursor = 0; hooks.dirty = false; tree = AutomationEditor({ host: host as unknown as AutomationsHost, form, projects: [project, otherProject], sessions: [session], providers: providerList, permission: { ...DEFAULT_PERMISSION_CONFIG, fullAccessEnabled: false }, saving: false, readOnly, active, error: '', onChange, onSave, onManageModels, onReady }); hooks.effects.splice(0).forEach(effect => effect()) }
   const drain = async () => { for (let index = 0; index < 20; index++) { await Promise.resolve(); if (hooks.dirty) render() } }
   const control = (label: string) => find(tree, props => props['aria-label'] === label || props.label === label)
   const change = async (label: string, value: string) => { const props = control(label); props.onChange(props.label ? value : { target: { value } }); await drain() }
   render(); return { host, drain, render, control, change, onChange, onSave, onManageModels, onReady, form: () => form, tree: () => tree, setForm: async (next: AutomationForm) => { form = next; render(); await drain() }, setActive: async (value: boolean) => { active = value; render(); await drain() }, setReadOnly: async () => { readOnly = true; render(); await drain() } }
+}
+function renderToolbar(view: ReturnType<typeof editorFixture>) {
+  const props = find(view.tree(), props => props.providers && props.form && props.onManageModels)
+  const saved = { cursor: hooks.cursor, slots: hooks.slots, effects: hooks.effects }
+  hooks.cursor = 0; hooks.slots = []; hooks.effects = []
+  try { return AutomationComposerToolbar(props as Parameters<typeof AutomationComposerToolbar>[0]) }
+  finally { hooks.cursor = saved.cursor; hooks.slots = saved.slots; hooks.effects = saved.effects }
 }
 beforeEach(() => { hooks.cursor = 0; hooks.dirty = false; hooks.slots = []; hooks.effects = []; vi.useFakeTimers(); vi.stubGlobal('React', React); vi.stubGlobal('window', { setTimeout, clearTimeout }); vi.stubGlobal('document', { getElementById: () => null }) })
 afterEach(() => { hooks.slots.forEach(slot => slot.cleanup?.()); vi.useRealTimers(); vi.unstubAllGlobals() })
@@ -79,6 +93,36 @@ describe('automation editor actual controls', () => {
     expect(view.onSave).not.toHaveBeenCalled()
     await view.setActive(true); await view.setReadOnly()
     expect(find(view.tree(), props => props.disabled === true && props.children?.length > 2).disabled).toBe(true)
+  })
+
+  it('shows dynamic model efforts and resolves a manual model switch', async () => {
+    const dynamicProvider: ModelProviderSummary = {
+      ...provider,
+      models: [
+        { id: 'legacy', enabled: true, reasoning: true },
+        { id: 'grouped', enabled: true, reasoning: true, efforts: ['low', 'high', 'max'] },
+        { id: 'single', enabled: true, reasoning: true, efforts: ['high'] },
+      ],
+    }
+    const view = editorFixture([dynamicProvider]); await view.drain()
+    const modelMenu = () => find(renderToolbar(view), props => Array.isArray(props.models) && typeof props.onSelect === 'function')
+    modelMenu().onSelect({ providerId: provider.id, providerName: provider.name, modelId: 'grouped', reasoning: true, efforts: ['low', 'high', 'max'] }); await view.drain()
+    expect(view.form()).toMatchObject({ modelKey: JSON.stringify([provider.id, 'grouped']), thinkingLevel: 'high' })
+    expect(find(renderToolbar(view), props => Array.isArray(props.choices)).choices.map((choice: { value: string }) => choice.value)).toEqual(['low', 'high', 'max'])
+
+    await view.setForm({ ...view.form(), thinkingLevel: 'low' })
+    modelMenu().onSelect({ providerId: provider.id, providerName: provider.name, modelId: 'single', reasoning: true, efforts: ['high'] }); await view.drain()
+    expect(view.form().thinkingLevel).toBe('high')
+    expect(treeText(find(renderToolbar(view), props => props['aria-label'] === '自动化推理强度').children)).toContain('高')
+  })
+
+  it('shows an unsupported saved effort as unavailable even when the current model has one fixed stop', async () => {
+    const singleProvider: ModelProviderSummary = { ...provider, models: [{ id: 'single', enabled: true, reasoning: true, efforts: ['high'] }] }
+    const view = editorFixture([singleProvider]); await view.drain()
+    await view.setForm({ ...view.form(), thinkingLevel: 'xhigh' })
+    const toolbarTree = renderToolbar(view)
+    expect(find(toolbarTree, props => props['aria-label'] === '自动化推理强度不可用')['data-invalid']).toBe(true)
+    expect(treeText(toolbarTree)).toContain('不可用')
   })
 })
 

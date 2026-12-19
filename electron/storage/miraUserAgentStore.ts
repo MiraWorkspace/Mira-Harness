@@ -4,6 +4,7 @@ import { join, relative, resolve, sep } from 'node:path'
 import { parseDocument } from 'yaml'
 import { isMiraUserAgentName, MIRA_RESERVED_USER_AGENTS, type MiraUserAgentColor, type MiraUserAgentDelete, type MiraUserAgentDocument, type MiraUserAgentEnabled, type MiraUserAgentInput, type MiraUserAgentItem, type MiraUserAgentScope, type MiraUserAgentWrite } from '../../src/config/miraUserAgents'
 import type { ModelSelection } from '../../src/config/harness'
+import { isThinkingLevel } from '../../src/config/modelEfforts'
 import { parseMiraPluginAgent } from './miraPluginAgents'
 import type { MiraPaths } from './miraPaths'
 
@@ -60,7 +61,7 @@ export function parseMiraUserAgent(source: string) {
     if (metadata.modelSelection !== undefined) {
       const model = metadata.modelSelection
       const validText = (value: unknown, max: number) => typeof value === 'string' && Boolean(value.trim()) && value.length <= max && !value.includes('\0')
-      if (!model || typeof model !== 'object' || Array.isArray(model) || !validText(model.providerId, 128) || !validText(model.modelId, 256) || model.thinkingLevel !== undefined && !['off', 'low', 'medium', 'high'].includes(model.thinkingLevel) || Object.keys(model).some(key => !['providerId', 'modelId', 'thinkingLevel'].includes(key))) reasons.push('Agent modelSelection 元数据无效，需要 providerId、modelId 和可选推理档位')
+      if (!model || typeof model !== 'object' || Array.isArray(model) || !validText(model.providerId, 128) || !validText(model.modelId, 256) || model.thinkingLevel !== undefined && !isThinkingLevel(model.thinkingLevel) || Object.keys(model).some(key => !['providerId', 'modelId', 'thinkingLevel'].includes(key))) reasons.push('Agent modelSelection 元数据无效，需要 providerId、modelId 和可选推理档位')
       else modelSelection = { providerId: model.providerId, modelId: model.modelId, ...(model.thinkingLevel !== undefined ? { thinkingLevel: model.thinkingLevel } : {}) }
     }
     if (metadata.injectAgentsMd !== undefined && typeof metadata.injectAgentsMd !== 'boolean') reasons.push('Agent injectAgentsMd 元数据必须是布尔值')

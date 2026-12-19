@@ -15,7 +15,11 @@ function fixture() {
   const directory = mkdtempSync(join(tmpdir(), 'mira-agent-models-')), database = new Database(join(directory, 'state.sqlite'))
   resources.push({ directory, database }); database.exec('CREATE TABLE preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
   const paths = new MiraPaths(directory).ensure(), models = new ModelConfigStore(paths), plugins = new MiraPluginStore(paths)
-  const provider = models.save({ providerKey: 'custom', name: 'Actual provider', endpoint: 'https://models.example/v1', apiKey: 'private-model-key', enabled: true, models: [{ id: 'plain-model', enabled: true, reasoning: false, contextWindow: 64000 }, { id: 'reason-model', enabled: true, reasoning: true, contextWindow: 64000 }] })
+  const provider = models.save({ providerKey: 'custom', name: 'Actual provider', endpoint: 'https://models.example/v1', apiKey: 'private-model-key', enabled: true, models: [
+    { id: 'plain-model', enabled: true, reasoning: false, contextWindow: 64000 },
+    { id: 'reason-model', enabled: true, reasoning: true, contextWindow: 64000 },
+    { id: 'efforts-model', enabled: true, reasoning: true, efforts: ['none', 'low', 'high', 'ultra'], contextWindow: 64000 },
+  ] })
   const pluginRoot = join(directory, 'plugin'), profilePath = join(pluginRoot, 'agents/auditor.md')
   mkdirSync(join(pluginRoot, '.mira-plugin'), { recursive: true }); mkdirSync(join(pluginRoot, 'agents'))
   writeFileSync(join(pluginRoot, '.mira-plugin/plugin.json'), JSON.stringify({ name: 'mira-review' }))
@@ -63,6 +67,13 @@ describe('Mira built-in and plugin Agent model overrides', () => {
     expect(() => view.store.set(builtin, { providerId: view.provider.id, modelId: 'plain-model', thinkingLevel: 'high' })).toThrow('推理')
     expect(view.store.set(builtin, { providerId: view.provider.id, modelId: 'plain-model', thinkingLevel: 'off' }).modelSelection?.thinkingLevel).toBe('off')
     expect(view.store.set(builtin, { providerId: view.provider.id, modelId: 'plain-model' }).modelSelection?.thinkingLevel).toBeUndefined()
+  })
+  it('validates dynamic model efforts while retaining the legacy four-level fallback', () => {
+    const view = fixture()
+    expect(view.store.set(builtin, { providerId: view.provider.id, modelId: 'efforts-model', thinkingLevel: 'ultra' }).modelSelection?.thinkingLevel).toBe('ultra')
+    expect(() => view.store.set(builtin, { providerId: view.provider.id, modelId: 'efforts-model', thinkingLevel: 'medium' })).toThrow('推理档位')
+    expect(() => view.store.set(builtin, { providerId: view.provider.id, modelId: 'reason-model', thinkingLevel: 'ultra' })).toThrow('推理档位')
+    expect(view.store.set(builtin, { providerId: view.provider.id, modelId: 'reason-model', thinkingLevel: 'medium' }).modelSelection?.thinkingLevel).toBe('medium')
   })
   it.each([
     { providerId: 'missing', modelId: 'plain-model' },

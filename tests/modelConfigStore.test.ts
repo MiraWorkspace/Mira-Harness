@@ -293,6 +293,45 @@ describe('ModelConfigStore', () => {
     expect(reopened.models[0].maxTokens).toBe(4096)
   })
 
+  it('round-trips model efforts, distinguishes missing from explicit empty lists, and filters invalid items', () => {
+    const { store, directory } = createStore()
+    const saved = store.save({
+      providerKey: 'custom', name: 'Magpie', endpoint: 'http://127.0.0.1:3425/v1', authMode: 'none', enabled: true,
+      models: [
+        { ...model('dynamic', true), efforts: [' none ', 'low', 'off', 'high', 'high', 'invalid value', 'xhigh', 'max', 'ultra', 'minimal', 42] },
+        { ...model('fixed', true), efforts: ['high'] },
+        { ...model('none-declared'), efforts: [] },
+        model('legacy', true),
+      ],
+    })
+    expect(saved.models).toEqual([
+      { ...model('dynamic', true), efforts: ['none', 'low', 'high', 'xhigh', 'max', 'ultra', 'minimal'] },
+      { ...model('fixed', true), efforts: ['high'] },
+      { ...model('none-declared'), efforts: [] },
+      model('legacy', true),
+    ])
+    expect(saved.models[3]).not.toHaveProperty('efforts')
+
+    const reopened = new ModelConfigStore(new MiraPaths(directory)).get(saved.id)
+    expect(reopened?.models).toEqual(saved.models)
+  })
+
+  it('retains efforts when editing a model, replacing a key, or saving synchronized models', () => {
+    const { store } = createStore()
+    const imported = { ...model('imported', true), efforts: ['none', 'low', 'high'] }
+    const saved = store.save({ providerKey: 'custom', name: 'Magpie', endpoint: 'http://127.0.0.1:3425/v1', apiKey: 'first', enabled: true, models: [imported] })
+    const edited = store.save({
+      ...saved, apiKey: 'replacement',
+      models: [{ ...saved.models[0]!, name: 'Edited', efforts: ['none', 'low', 'high'] }, { ...model('synced', true), efforts: ['medium', 'max'] }],
+    })
+    expect(edited.models).toEqual([
+      { ...imported, name: 'Edited' },
+      { ...model('synced', true), efforts: ['medium', 'max'] },
+    ])
+    expect(store.getSecret(saved.id)).toBe('replacement')
+    expect(store.get(saved.id)?.models).toEqual(edited.models)
+  })
+
   it('strips non-alphanumeric characters from a slug and keeps it on later saves', () => {
     const { store } = createStore()
     const saved = store.save({ providerKey: 'custom', slug: 'sili-con_flow 01', name: 'X', endpoint: 'https://x.test/v1', models: [], enabled: false })

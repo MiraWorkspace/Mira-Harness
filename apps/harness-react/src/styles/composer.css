@@ -180,6 +180,8 @@
 [data-mira-model-icon='true'] .harness-composer__model-trigger > span, [data-mira-model-icon='true'] .harness-composer__model-trigger > .lucide-chevron-down { display: none; }
 [data-mira-model-icon='true'] .mira-composer-model-icon { display: block; }
 .harness-composer__reasoning-trigger { flex: none; padding: 0 6px; }
+.harness-composer__reasoning-trigger[data-invalid] { color: var(--color-warning); }
+.mira-composer-reasoning-fixed, .mira-composer-reasoning-fixed:hover { cursor: default; background: transparent; }
 .harness-composer button:disabled { cursor: not-allowed; opacity: .45; }
 .harness-composer__menu { z-index: 80; display: flex; min-width: 184px; max-width: min(340px, calc(100vw - 24px)); max-height: min(360px, var(--radix-dropdown-menu-content-available-height, 60vh)); flex-direction: column; gap: 2px; overflow: auto; padding: 4px; border: 1px solid var(--color-popover-border); border-radius: 8px; color: var(--color-foreground); background: var(--color-menu); box-shadow: 0 4px 16px color-mix(in srgb, black 12%, transparent); font-size: var(--text-ui-base); outline: 0; }
 .harness-composer__menu [role='group'] { display: flex; flex-direction: column; gap: 2px; }
@@ -356,7 +358,7 @@
 .mira-thought-slider__ticks i[data-filled] { background: #0050ac; }
 .mira-thought-slider__fill { position: absolute; inset: 0 auto 0 0; width: calc(34px + (100% - 34px) * var(--mira-thought-position)); overflow: hidden; border-radius: 999px; background: #0371dd; transition: width 380ms cubic-bezier(.2, 1.3, .35, 1), background 300ms ease-out; }
 .mira-thought-slider__fill::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, #2e61d4 0%, #a57bfd 65%, #8b73f3 100%); opacity: 0; transition: opacity 300ms ease-out; }
-.mira-thought-slider[data-level='3'] .mira-thought-slider__fill::before { opacity: 1; }
+.mira-thought-slider[data-max] .mira-thought-slider__fill::before { opacity: 1; }
 .mira-thought-slider__particles { position: absolute; inset: 0; z-index: 1; }
 .mira-thought-slider__particles i { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: white; opacity: .4; animation: mira-thought-sparkle 3s ease-in-out infinite; }
 @keyframes mira-thought-sparkle { 0%, 100% { opacity: .1; transform: scale(.6); } 50% { opacity: .7; transform: scale(1.2); } }

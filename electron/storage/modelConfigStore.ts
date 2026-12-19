@@ -1,4 +1,5 @@
 import { modelProtocol, type ModelProtocol } from '../../src/config/modelProtocol'
+import { normalizeReasoningEfforts } from '../../src/config/modelEfforts'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { DEFAULT_CONTEXT_WINDOW, inferModelReasoning, MODEL_PROVIDER_PRESETS, MODEL_PROVIDER_BUILTIN_INSTANCES, type ModelProviderAuthMode, type ModelProviderInput, type ModelProviderKey, type ModelProviderSummary, type ModelRoleBinding, type ProviderModelConfig } from '../../src/config/harness'
@@ -68,12 +69,14 @@ function normalizeModel(value: unknown): ProviderModelConfig | undefined {
   const id = typeof model.id === 'string' ? model.id.trim() : ''
   if (!id) return undefined
   const pricing = normalizePricing(model.pricing)
+  const efforts = normalizeReasoningEfforts(model.efforts)
   return {
     id,
     ...(typeof model.name === 'string' && model.name.trim() ? { name: model.name.trim() } : {}),
     enabled: model.enabled !== false,
     ...(['chat', 'image', 'embedding', 'reranking'].includes(model.modelType || '') ? { modelType: model.modelType } : {}),
     reasoning: typeof model.reasoning === 'boolean' ? model.reasoning : inferModelReasoning(id),
+    ...(efforts !== undefined ? { efforts } : {}),
     ...(typeof model.toolCall === 'boolean' ? { toolCall: model.toolCall } : {}),
     ...(typeof model.multimodal === 'boolean' ? { multimodal: model.multimodal } : {}),
     ...(typeof model.audioInput === 'boolean' ? { audioInput: model.audioInput } : {}),

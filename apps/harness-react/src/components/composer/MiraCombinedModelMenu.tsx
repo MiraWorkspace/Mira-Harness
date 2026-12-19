@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as Popover from '@radix-ui/react-popover'
 import { ChevronRight, Search } from 'lucide-react'
-import { COMPOSER_REASONING_CHOICES } from '../../lib/model-reasoning'
+import { composerReasoningLevel, composerReasoningOptions } from '../../lib/model-reasoning'
 import { ProviderLogo, type MiraModelOption } from './MiraModelMenu'
 import { ComposerRollingLabel } from './ComposerRollingLabel'
 import { ComposerThoughtSlider } from './ComposerThoughtSlider'
@@ -42,7 +42,11 @@ export function MiraCombinedModelMenu({ open, models, selected, reasoningLevel, 
   const providers = Array.from(new Map(models.map(model => [model.providerId, model])).values())
   const provider = providers.find(item => item.providerId === providerId)
   const filtered = models.filter(model => model.providerId === providerId && (model.modelName || model.modelId).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
-  const currentIndex = COMPOSER_REASONING_CHOICES.findIndex(item => item.value === reasoningLevel)
+  const choices = composerReasoningOptions(selected)
+  const currentLevel = composerReasoningLevel(selected, reasoningLevel)
+  const currentIndex = choices.findIndex(item => item.value === currentLevel)
+  const currentLabel = currentIndex >= 0 ? choices[currentIndex]!.label : reasoningLevel || '未选择'
+  const adjustable = choices.length > 1
   const currentGroup = selected?.providerId === providerId
   return <Popover.Portal container={container}><Popover.Content ref={content} align="end" side="top" sideOffset={4} collisionPadding={12} className="harness-composer__menu mira-combined-model" aria-label="选择模型与思考强度" onOpenAutoFocus={event => { event.preventDefault(); content.current?.focus() }} onEscapeKeyDown={onEscapeKeyDown} onInteractOutside={() => { restoreFocus.current = false }} onCloseAutoFocus={event => { event.preventDefault(); if (restoreFocus.current && !disabled) onReturnFocus() }}>
     <Popover.Root open={providersOpen} onOpenChange={value => { hoverOpen.current = false; setProvidersOpen(value) }}>
@@ -63,6 +67,6 @@ export function MiraCombinedModelMenu({ open, models, selected, reasoningLevel, 
       {filtered.map(model => <button type="button" role="option" aria-selected={selected?.providerId === model.providerId && selected?.modelId === model.modelId} className="mira-combined-model__option" key={JSON.stringify([model.providerId, model.modelId])} disabled={disabled} onClick={() => { onSelect(model); onRequestClose() }}><span>{model.modelName || model.modelId}</span>{selected?.providerId === model.providerId && selected?.modelId === model.modelId && <i className="mira-model-menu__dot" aria-hidden="true" />}</button>)}
       {!filtered.length && <span className="harness-composer__menu-empty">{models.length ? '没有匹配的模型' : '请先在设置中配置模型'}</span>}
     </div>
-    {selected?.reasoning && currentGroup && <><div className="harness-composer__menu-separator" /><div className="mira-combined-model__effort"><div><span>思考强度</span><strong data-max={currentIndex === COMPOSER_REASONING_CHOICES.length - 1 || undefined}><ComposerRollingLabel value={COMPOSER_REASONING_CHOICES[currentIndex]?.label ?? '未选择'} /></strong><kbd>{shortcut}</kbd></div><ComposerThoughtSlider key={`${selected.providerId}:${selected.modelId}`} value={reasoningLevel} disabled={disabled} onChange={onReasoning} /></div></>}
+    {choices.length > 0 && currentGroup && <><div className="harness-composer__menu-separator" /><div className="mira-combined-model__effort"><div><span>思考强度</span><strong data-max={adjustable && currentIndex === choices.length - 1 || undefined} data-fixed={!adjustable || undefined}><ComposerRollingLabel value={currentLabel} /></strong>{adjustable && <kbd>{shortcut}</kbd>}</div>{adjustable && <ComposerThoughtSlider key={`${selected.providerId}:${selected.modelId}:${choices.map(choice => choice.value).join(',')}`} choices={choices} value={currentLevel ?? ''} disabled={disabled} onChange={onReasoning} />}</div></>}
   </Popover.Content></Popover.Portal>
 }

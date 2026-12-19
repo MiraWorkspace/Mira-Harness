@@ -1,5 +1,6 @@
 import { parseDocument } from 'yaml'
 import type { ModelSelection } from './harness'
+import { isThinkingLevel } from './modelEfforts'
 import { isMiraUserAgentName, MIRA_RESERVED_USER_AGENTS, type MiraUserAgentColor } from './miraUserAgents'
 import { isMiraMcpToolRule, parseMiraAgentMcpServers } from './miraAgentToolRules'
 
@@ -48,7 +49,7 @@ function model(value: unknown): ModelSelection | undefined {
   const fields = value as Record<string, unknown>
   const valid = (value: unknown, max: number) => typeof value === 'string' && Boolean(value.trim()) && value.length <= max && !value.includes('\0')
   if (!fields || typeof fields !== 'object' || Array.isArray(fields) || !valid(fields.providerId, 128) || !valid(fields.modelId, 256)
-    || fields.thinkingLevel !== undefined && !['off', 'low', 'medium', 'high'].includes(String(fields.thinkingLevel))
+    || fields.thinkingLevel !== undefined && !isThinkingLevel(fields.thinkingLevel)
     || Object.keys(fields).some(key => !['providerId', 'modelId', 'thinkingLevel'].includes(key))) throw new Error('modelSelection 格式无效，请在高级编辑中修正。')
   return { providerId: fields.providerId as string, modelId: fields.modelId as string, ...(fields.thinkingLevel === undefined ? {} : { thinkingLevel: fields.thinkingLevel as ModelSelection['thinkingLevel'] }) }
 }

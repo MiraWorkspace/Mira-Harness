@@ -670,6 +670,8 @@ describe('React Harness pilot controller', () => {
 
   it('inherits the side runtime reasoning level instead of the global unsent model preference', async () => {
     const { host, snapshots, controller } = fixture()
+    const provider = (await host.listProviders())[0]
+    vi.mocked(host.listProviders).mockResolvedValue([{ ...provider, models: provider.models.map(model => ({ ...model, reasoning: true })) }])
     snapshots.set('side', { ...session('side'), parentSessionId: 'a', modelProviderId: 'provider', modelId: 'model', modelThinkingLevel: 'low' })
     host.getPreference = vi.fn(async key => key === 'model-selection' ? { providerId: 'provider', modelId: 'model', thinkingLevel: 'high' } : null)
     host.setPreference = vi.fn(async () => undefined)
@@ -3153,6 +3155,7 @@ describe('React Harness pilot controller', () => {
   it('keeps different per-session model and reasoning choices when switching A to B and back', async () => {
     const { controller, host, snapshots } = fixture()
     const providers = await host.listProviders()
+    providers[0].models[0].reasoning = true
     providers[0].models.push({ id: 'model-2', enabled: true, reasoning: true, contextWindow: 1000 })
     vi.mocked(host.listProviders).mockResolvedValue(providers)
     for (const id of ['a', 'b']) snapshots.set(id, { ...session(id), modelProviderId: 'provider', modelId: 'model' })
@@ -3171,6 +3174,8 @@ describe('React Harness pilot controller', () => {
 
   it('restores per-session reasoning choices after restart and submits the restored level', async () => {
     const { host, snapshots } = fixture()
+    const providers = await host.listProviders()
+    vi.mocked(host.listProviders).mockResolvedValue([{ ...providers[0], models: providers[0].models.map(model => ({ ...model, reasoning: true })) }])
     for (const id of ['a', 'b']) snapshots.set(id, { ...session(id), modelProviderId: 'provider', modelId: 'model' })
     const preferences = new Map<string, unknown>()
     Object.assign(host, { getPreference: vi.fn(async (key: string) => preferences.get(key)), setPreference: vi.fn(async (key: string, value: unknown) => { preferences.set(key, value) }) })
@@ -3191,6 +3196,28 @@ describe('React Harness pilot controller', () => {
     await restored.send('恢复后继续')
     expect(host.runMessage).toHaveBeenLastCalledWith('a', '恢复后继续', selectionA, false, [])
     restored.dispose()
+  })
+
+  it('normalizes an unsupported restored effort while preserving a supported external token', async () => {
+    const { host, snapshots } = fixture()
+    const provider = (await host.listProviders())[0]
+    vi.mocked(host.listProviders).mockResolvedValue([{ ...provider, models: [
+      { id: 'grouped', enabled: true, reasoning: true, efforts: ['low', 'high', 'max'], contextWindow: 1000 },
+      { id: 'external', enabled: true, reasoning: true, efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'], contextWindow: 1000 },
+    ] }])
+    snapshots.set('a', { ...session('a'), modelProviderId: 'provider', modelId: 'grouped' })
+    snapshots.set('b', { ...session('b'), modelProviderId: 'provider', modelId: 'external' })
+    const preferences = new Map<string, unknown>([
+      ['session-model-selection.a', { providerId: 'provider', modelId: 'grouped', thinkingLevel: 'xhigh' }],
+      ['session-model-selection.b', { providerId: 'provider', modelId: 'external', thinkingLevel: 'ultra' }],
+    ])
+    Object.assign(host, { getPreference: vi.fn(async (key: string) => preferences.get(key)), setPreference: vi.fn(async () => undefined) })
+    const controller = new PilotController(host)
+    await controller.start()
+    expect(controller.getSnapshot().selection).toEqual({ providerId: 'provider', modelId: 'grouped', thinkingLevel: 'high' })
+    await controller.open('b')
+    expect(controller.getSnapshot().selection).toEqual({ providerId: 'provider', modelId: 'external', thinkingLevel: 'ultra' })
+    controller.dispose()
   })
 
   it.each([

@@ -689,6 +689,7 @@ function plainInput(): ModelProviderInput {
     // IPC 走结构化克隆，模型及嵌套价格都必须剥掉 Vue 的响应式代理。
     models: form.models.map(model => ({
       ...toRaw(model),
+      ...(model.efforts !== undefined ? { efforts: [...model.efforts] } : {}),
       ...(model.pricing ? { pricing: { ...toRaw(model.pricing) } } : {}),
     })),
   }

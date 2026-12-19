@@ -19,7 +19,7 @@ function deferred() {
 
 function setup() {
   let session: any = { version: 1, id: 's', title: 'Admission', titleSource: 'manual', permissionMode: 'default', status: 'active', messages: [], toolCalls: [], createdAt: 1, updatedAt: 1 }
-  const provider = { id: 'p', providerKey: 'openai-compatible', name: 'Test', endpoint: 'http://127.0.0.1:1', enabled: true, authMode: 'none', models: [{ id: 'model', enabled: true, reasoning: false }] }
+  const provider = { id: 'p', providerKey: 'openai-compatible', name: 'Test', endpoint: 'http://127.0.0.1:1', enabled: true, authMode: 'none', models: [{ id: 'model', enabled: true, reasoning: true }] }
   const database: any = {
     hooks: { list: () => [], assert: () => {} },
     promptHistory: { append: vi.fn() },

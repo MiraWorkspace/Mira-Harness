@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3'
 import { MIRA_SUBTASK_AGENTS } from '../../src/config/miraAgents'
 import { isModelProviderAvailable, type ModelSelection } from '../../src/config/harness'
+import { isModelThinkingLevel, isThinkingLevel } from '../../src/config/modelEfforts'
 import { isMiraPluginId } from '../../src/config/miraPlugins'
 import type { MiraAgentModelSetting, MiraAgentModelTarget } from '../../src/config/miraAgentModels'
 import type { ModelConfigStore } from './modelConfigStore'
@@ -12,7 +13,7 @@ function selection(value: unknown): ModelSelection {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Agent 模型选择无效')
   const item = value as Record<string, unknown>
   const text = (value: unknown, max: number) => typeof value === 'string' && Boolean(value.trim()) && value.length <= max && !value.includes('\0')
-  if (!text(item.providerId, 128) || !text(item.modelId, 256) || item.thinkingLevel !== undefined && (typeof item.thinkingLevel !== 'string' || !['off', 'low', 'medium', 'high'].includes(item.thinkingLevel)) || Object.keys(item).some(key => !['providerId', 'modelId', 'thinkingLevel'].includes(key))) throw new Error('Agent 模型选择无效')
+  if (!text(item.providerId, 128) || !text(item.modelId, 256) || item.thinkingLevel !== undefined && !isThinkingLevel(item.thinkingLevel) || Object.keys(item).some(key => !['providerId', 'modelId', 'thinkingLevel'].includes(key))) throw new Error('Agent 模型选择无效')
   return { providerId: item.providerId as string, modelId: item.modelId as string, ...(item.thinkingLevel !== undefined ? { thinkingLevel: item.thinkingLevel as ModelSelection['thinkingLevel'] } : {}) }
 }
 function target(value: MiraAgentModelTarget): MiraAgentModelTarget {
@@ -44,7 +45,7 @@ export class MiraAgentModelStore {
     const provider = this.models.get(value.providerId), configured = provider?.models.find(model => model.id === value.modelId)
     if (!provider || !configured) return '专属模型或供应商已移除，请重新选择或恢复继承'
     if (!isModelProviderAvailable(provider) || !configured.enabled) return '专属模型或供应商不可用，请重新选择或恢复继承'
-    if (value.thinkingLevel && value.thinkingLevel !== 'off' && !configured.reasoning) return '专属模型不支持所选推理档位，请重新选择'
+    if (!isModelThinkingLevel(configured, value.thinkingLevel)) return '专属模型不支持所选推理档位，请重新选择'
   }
   private pluginReason(value: Extract<MiraAgentModelTarget, { kind: 'plugin' }>, cleanup = false) {
     const plugin = this.plugins.list().find(plugin => plugin.id === value.pluginId)

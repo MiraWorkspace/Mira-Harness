@@ -3433,6 +3433,67 @@ describe('shipped Mira Composer contextual interactions', () => {
     expect(view.api.send).toHaveBeenCalledWith('使用选定模型', false, [], expect.any(String), { providerId: 'provider', modelId: 'mira-next', thinkingLevel: 'medium' })
   })
 
+  it('cycles every effort advertised by the selected model', async () => {
+    const view = fixture({ modelPickerStyle: 'separate' }); await view.drain()
+    view.state.providers[0].models[0].efforts = ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
+    view.state.selection = { providerId: 'provider', modelId: 'model', thinkingLevel: 'max' }
+    view.render(); await view.drain()
+    expect(view.props(props => props['aria-label'] === '推理强度：最大')).toBeDefined()
+    await view.dispatch('t', { ...(/Mac/i.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true }), target: view.editorElement })
+    expect(view.api.select).toHaveBeenCalledWith({ providerId: 'provider', modelId: 'model', thinkingLevel: 'ultra' })
+  })
+
+  it('shows a single supported effort as fixed and leaves the reasoning shortcut untouched', async () => {
+    const view = fixture({ modelPickerStyle: 'separate' }); await view.drain()
+    view.state.providers[0].models[0].efforts = ['high']
+    view.state.selection = { providerId: 'provider', modelId: 'model', thinkingLevel: 'high' }
+    view.render(); await view.drain()
+    expect(view.props(props => props['aria-label'] === '推理强度：高')).toBeDefined()
+    const shortcut = await view.dispatch('t', { ...(/Mac/i.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true }), target: view.editorElement })
+    expect(shortcut.preventDefault).not.toHaveBeenCalled()
+    expect(view.api.select).not.toHaveBeenCalled()
+  })
+
+  it('resolves the effort when manually switching models', async () => {
+    const view = fixture({ modelPickerStyle: 'combined' }); await view.drain()
+    view.state.providers[0].models.push(
+      { id: 'grouped', enabled: true, reasoning: true, efforts: ['low', 'high', 'max'], contextWindow: 1000 },
+      { id: 'single', enabled: true, reasoning: true, efforts: ['high'], contextWindow: 1000 },
+    )
+    view.render(); await view.drain()
+    view.api.select.mockImplementation(selection => { view.state.selection = selection; view.render() })
+    const menu = () => view.props((_, element) => element.type === MiraCombinedModelMenu)
+    menu().onSelect({ providerId: 'provider', providerName: 'Provider', modelId: 'grouped', reasoning: true, efforts: ['low', 'high', 'max'] })
+    expect(view.api.select).toHaveBeenLastCalledWith({ providerId: 'provider', modelId: 'grouped', thinkingLevel: 'high' })
+    menu().onSelect({ providerId: 'provider', providerName: 'Provider', modelId: 'single', reasoning: true, efforts: ['high'] })
+    expect(view.api.select).toHaveBeenLastCalledWith({ providerId: 'provider', modelId: 'single', thinkingLevel: 'high' })
+  })
+
+  it('normalizes stale selections before submission and restores persisted drafts against current model efforts', async () => {
+    const recovery = { ...queued('external'), selection: { providerId: 'provider', modelId: 'model', thinkingLevel: 'xhigh' } }
+    const view = fixture({ queue: true, draftPreference: Promise.resolve({ recoveries: { current: [recovery] } }) })
+    view.state.providers[0].models[0].efforts = ['low', 'high', 'max']
+    view.render(); await view.drain()
+    expect(view.queueProps().recoveries[0].selection.thinkingLevel).toBe('high')
+    await view.type('失效档位应校正')
+    await view.formSubmit()
+    expect(view.api.send.mock.calls.at(-1)?.[4]).toEqual({ providerId: 'provider', modelId: 'model', thinkingLevel: 'high' })
+  })
+
+  it('submits none when a persisted legacy off value maps to a model that only advertises none', async () => {
+    const view = fixture({ modelPickerStyle: 'separate', queue: true }); await view.drain()
+    view.state.providers[0].models[0].efforts = ['none', 'low', 'high']
+    view.state.selection = { providerId: 'provider', modelId: 'model', thinkingLevel: 'off' }
+    view.render(); await view.drain()
+    expect(view.props(props => props['aria-label'] === '推理强度：关闭')).toBeDefined()
+    await view.type('关闭思考')
+    expect(view.text()).toBe('关闭思考')
+    expect(view.inputProps().disabled).toBe(false)
+    await view.formSubmit()
+    expect(view.api.send).toHaveBeenCalledOnce()
+    expect(view.api.send.mock.calls.at(-1)?.[4]).toEqual({ providerId: 'provider', modelId: 'model', thinkingLevel: 'none' })
+  })
+
   it.each(['MacIntel', 'Win32'])('matches toolbar shortcut hints and handlers to %s', async platform => {
     vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform)
     const view = fixture(); await view.drain()

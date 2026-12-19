@@ -10,12 +10,20 @@
 import { computed } from 'vue'
 import type { ModelMetadata } from '@/config/harness'
 import { MODEL_ABILITIES, MODEL_INPUTS, MODEL_TYPES } from '@/config/modelCapabilities'
+import { modelReasoningOptions } from '@/config/modelEfforts'
 import SettingsTooltip from '../../settings/components/SettingsTooltip.vue'
 
-const props = defineProps<{ model?: Pick<ModelMetadata, 'modelType' | 'reasoning' | 'toolCall' | 'multimodal' | 'audioInput' | 'videoInput'> }>()
+const props = defineProps<{ model?: Pick<ModelMetadata, 'modelType' | 'reasoning' | 'efforts' | 'toolCall' | 'multimodal' | 'audioInput' | 'videoInput'> }>()
+const reasoningLabel = computed(() => {
+  const model = props.model
+  if (!model) return '推理'
+  const options = modelReasoningOptions({ reasoning: model.reasoning === true, efforts: model.efforts })
+  if (model.efforts === undefined) return `推理：兼容四档（${options.map(option => option.label).join(' / ')}）`
+  return options.length ? `推理：${options.map(option => option.label).join(' / ')}` : '推理：无可用档位'
+})
 const capabilities = computed(() => [
   ...MODEL_TYPES.filter(type => type.value === (props.model?.modelType || 'chat')),
-  ...[...MODEL_INPUTS, ...MODEL_ABILITIES].filter(item => props.model?.[item.key]).map(item => ({ ...item, value: item.key })),
+  ...[...MODEL_INPUTS, ...MODEL_ABILITIES].filter(item => props.model?.[item.key]).map(item => ({ ...item, value: item.key, ...(item.key === 'reasoning' ? { label: reasoningLabel.value } : {}) })),
 ])
 </script>
 

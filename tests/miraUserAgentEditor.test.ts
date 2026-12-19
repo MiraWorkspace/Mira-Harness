@@ -31,6 +31,12 @@ describe('user Agent structured Markdown editor', () => {
     expect(parseMiraUserAgent(edited).tools).toBeUndefined()
     expect(parseMiraUserAgent(edited).modelSelection).toBeUndefined()
   })
+  it('accepts bounded dynamic model effort tokens through structured editing', () => {
+    const raw = '---\nname: code-review\ndescription: Review\nmodelSelection: {providerId: actual, modelId: model, thinkingLevel: ultra}\n---\nPrompt'
+    const form = readMiraUserAgentForm(raw)
+    expect(form.modelSelection).toEqual({ providerId: 'actual', modelId: 'model', thinkingLevel: 'ultra' })
+    expect(writeMiraUserAgentForm(raw, form)).toBe(raw)
+  })
   it.each(['background: true', 'tools: [FutureTool]', 'modelSelection: {providerId: p, modelId: m, hidden: true}', 'color: unknown', 'injectAgentsMd: no', 'enabled: no'])('refuses unsupported structured conversion without replacing the source (%s)', field => {
     const raw = `---\nname: code-review\ndescription: Review\n${field}\n---\nBody`
     expect(() => readMiraUserAgentForm(raw)).toThrow()

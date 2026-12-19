@@ -85,6 +85,7 @@ import { parseMiraPresentationReferences } from '../../src/config/miraPresentati
 import { assertMiraPresentationReferences } from './miraPresentationReferences'
 import { MIRA_MODEL_ERROR_MESSAGE, type MiraModelError } from '../../src/config/miraModelErrors'
 import { generateImage } from './imageGeneration'
+import { isModelThinkingLevel, piThinkingLevelForModel, preferredModelThinkingLevel, type PiThinkingLevel } from '../../src/config/modelEfforts'
 
 export { parseMemoryExtraction }
 
@@ -549,6 +550,7 @@ export class HarnessRuntime {
     if (permissionMode === 'auto-approve' && !config.autoApproveEnabled || permissionMode === 'full' && !config.fullAccessEnabled) throw new Error('工作流权限档位不可用')
     const frozen = { ...selection }
     const { provider, model: configured, apiKey } = this.requireProvider(frozen)
+    const selectedThinkingLevel = configured.reasoning ? preferredModelThinkingLevel(configured, frozen.thinkingLevel) ?? 'off' : 'off'
     const providerModel = createHarnessModelProvider(provider, configured, apiKey, { sessionId: context.parentSessionId, runId: context.runId, source: 'workflow', store: this.database.modelTrace })
     const flowStream: import('@earendil-works/pi-agent-core').StreamFn = async (model, request, options) => {
       const output = createAssistantMessageEventStream()
@@ -567,7 +569,7 @@ export class HarnessRuntime {
       })()
       return output
     }
-    const pin = JSON.stringify([frozen.providerId, frozen.modelId, configured.reasoning ? frozen.thinkingLevel || 'medium' : 'off'])
+    const pin = JSON.stringify([frozen.providerId, frozen.modelId, selectedThinkingLevel])
     const selectedMcpIds = [...(session.activeMcpServerIds || [])]
     const globalMcpTools = this.mcpManager.getTools(selectedMcpIds)
     let pluginMcp: HarnessPluginMcp | undefined, projectMcp: HarnessProjectMcp | undefined
@@ -629,7 +631,7 @@ export class HarnessRuntime {
         return { model: providerModel.model, streamFn: (model, request, options) => {
           actorResponses.set(identity.sessionId, (actorResponses.get(identity.sessionId) || 0) + 1)
           return flowStream(model, request, options)
-        }, resolvedModel: pin, thinkingLevel: configured.reasoning ? frozen.thinkingLevel || 'medium' : 'off' }
+        }, resolvedModel: pin, thinkingLevel: piThinkingLevelForModel(configured, selectedThinkingLevel) }
       },
       toolsForActor: async identity => {
         const selectedMcpTools = await loadMcpTools()
@@ -1005,7 +1007,7 @@ export class HarnessRuntime {
     return session
   }
 
-  private async compactContext(sender: WebContents | undefined, session: HarnessSession, model: any, models: ReturnType<typeof createModels>, controller: AbortController, thinkingLevel: string, activities: HarnessRunActivity[], publishActivities: () => void, pendingInput?: RunOptions['input'], options: { manual?: boolean, assertCurrent?: () => void, accountUsage?: (usage: unknown) => void } = {}) {
+  private async compactContext(sender: WebContents | undefined, session: HarnessSession, model: any, models: ReturnType<typeof createModels>, controller: AbortController, thinkingLevel: PiThinkingLevel, activities: HarnessRunActivity[], publishActivities: () => void, pendingInput?: RunOptions['input'], options: { manual?: boolean, assertCurrent?: () => void, accountUsage?: (usage: unknown) => void } = {}) {
     const messagesForContext = () => [
       ...this.agentMessages(session, model),
       ...(pendingInput ? [this.toAgentMessage({ role: 'user', content: pendingInput.text, attachments: pendingInput.attachments, command: pendingInput.command, createdAt: Date.now() } as HarnessMessage, model)] : []),
@@ -1049,7 +1051,7 @@ export class HarnessRuntime {
       controller.signal,
       undefined,
       session.context?.summary,
-      thinkingLevel as any,
+      thinkingLevel,
     )
     if (result.ok) options.accountUsage?.(result.value.usage)
     controller.signal.throwIfAborted()
@@ -1119,7 +1121,7 @@ export class HarnessRuntime {
           || current.context?.compactedThroughMessageId !== session.context?.compactedThroughMessageId
           || current.messages.length !== session.messages.length || current.messages.some((message, index) => message.id !== session.messages[index].id)) throw new Error('对话已变化，请重新打开任务后重试')
       }
-      const updated = await this.compactContext(sender, session, model, models, controller, configuredModel.reasoning ? selection.thinkingLevel || 'medium' : 'off', activities, publish, undefined, { manual: true, assertCurrent })
+      const updated = await this.compactContext(sender, session, model, models, controller, piThinkingLevelForModel(configuredModel, selection.thinkingLevel), activities, publish, undefined, { manual: true, assertCurrent })
       status = 'completed'
       return { status: updated.context?.compactedThroughMessageId !== session.context?.compactedThroughMessageId ? 'compacted' : 'unchanged', usage: updated.context!.usage! }
     } catch (error) {
@@ -1926,6 +1928,7 @@ export class HarnessRuntime {
     const provider = this.database.models.get(selection.providerId)
     const configuredModel = provider && providerModel(provider, selection.modelId)
     if (!configuredModel) throw new Error('所选模型不属于当前供应商')
+    if (selection.thinkingLevel !== undefined && !isModelThinkingLevel(configuredModel, selection.thinkingLevel)) throw new Error('所选模型不支持该推理档位，请重新选择')
     const apiKey = this.database.models.getSecret(selection.providerId)
     if (!isModelProviderAvailable(provider) || !configuredModel.enabled || (provider.authMode === 'api-key' && !apiKey)) throw new Error('当前 Agent 模型不可用，请检查 Provider 配置')
     return { provider, model: configuredModel, apiKey }
@@ -2315,6 +2318,8 @@ export class HarnessRuntime {
       }
     }
     const modelConfig = providerModel(provider, selection.modelId)!
+    const selectedThinkingLevel = modelConfig.reasoning ? preferredModelThinkingLevel(modelConfig, selection.thinkingLevel) ?? 'off' : 'off'
+    const piThinkingLevel = piThinkingLevelForModel(modelConfig, selectedThinkingLevel)
     let autoTitleRevision: number | undefined
     let model: any
     let models!: ReturnType<typeof createModels>
@@ -2339,7 +2344,7 @@ export class HarnessRuntime {
         const declared = referenced.length ? this.database.plugins.referencedMcpIds(session.pluginCatalog || [], referenced, session.workingDirectory) : []
         if (declared.length) session = this.database.harness.updateSession({ ...session, activeMcpServerIds: [...new Set([...(session.activeMcpServerIds || []), ...declared])] })
       }
-      session = this.database.harness.updateSession({ ...session, modelProviderId: provider.id, modelId: selection.modelId, modelThinkingLevel: modelConfig.reasoning ? selection.thinkingLevel || 'medium' : 'off', status: 'active' })
+      session = this.database.harness.updateSession({ ...session, modelProviderId: provider.id, modelId: selection.modelId, modelThinkingLevel: selectedThinkingLevel, status: 'active' })
       const autoTitleInput = origin === 'manual' && !options.laneToken && !options.goalRun ? firstTurnTitleInput(session) : undefined
       autoTitleRevision = autoTitleInput && session.titleSource === 'auto' ? this.database.harness.reserveAutoTitle(sessionId) : undefined
       this.emit(sender, { sessionId, runId, type: 'status', payload: { state: 'running' } })
@@ -2354,7 +2359,7 @@ export class HarnessRuntime {
       const configuredProvider = createHarnessModelProvider(provider, modelConfig, apiKey, { sessionId, runId, source: 'main', store: this.database.modelTrace })
       model = configuredProvider.model
       models = configuredProvider.models
-      session = await this.compactContext(sender, session, model, models, controller, modelConfig.reasoning ? selection.thinkingLevel || 'medium' : 'off', activities, publishActivities, options.laneToken ? options.input : undefined, { accountUsage: usage => this.accountGoal(sender, sessionId, runId, options, tokenUsage(usage)?.totalTokens || 0, controller) })
+      session = await this.compactContext(sender, session, model, models, controller, piThinkingLevel, activities, publishActivities, options.laneToken ? options.input : undefined, { accountUsage: usage => this.accountGoal(sender, sessionId, runId, options, tokenUsage(usage)?.totalTokens || 0, controller) })
       controller.signal.throwIfAborted()
       if (!options.goalContinuation && !options.backgroundCommands) this.assertPresentationInput(this.database.harness.getSession(sessionId), input.content)
       if (options.scope) {
@@ -2495,7 +2500,7 @@ export class HarnessRuntime {
         return config ? [{ id, name: config.name }] : []
       })
       const workflow = sender && origin === 'manual' && !options.planning && !session.parentSessionId && session.workingDirectory && this.workflowAuthoringHost ? {
-        selection: { ...selection, thinkingLevel: modelConfig.reasoning ? selection.thinkingLevel || 'medium' : 'off' as const }, permissionMode: options.permissionMode ?? session.permissionMode, signal: controller.signal,
+        selection: { ...selection, thinkingLevel: selectedThinkingLevel }, permissionMode: options.permissionMode ?? session.permissionMode, signal: controller.signal,
         inputId: session.messages.filter(message => message.role === 'user').at(-1)?.id || assistantMessageId,
         contractLoaded: miraWorkflowInvocation(text) !== undefined,
         assertCurrent: () => {
@@ -2516,21 +2521,16 @@ export class HarnessRuntime {
       if (commandSkillIds.length) this.assertPromptCommand(session, input.content, input.command!, !options.planning)
       const activeSkillIds = [...(session.activeSkillIds || []), ...commandSkillIds]
       const activeSkills = options.planning ? [] : options.backgroundCommands ? this.database.skills.resolve(session.activeSkillIds || []) : options.skillIds !== undefined || text.includes('(mira-skill:') ? this.database.skills.resolvePrompt(activeSkillIds, text, options.skillIds) : this.database.skills.resolve(activeSkillIds)
-      const thinkingLevel = modelConfig.reasoning ? selection.thinkingLevel || 'medium' : 'off'
       let taskTools: any[] = []
       if (!options.planning && origin === 'manual' && session.delegationEnabled !== false && session.workingDirectory) {
         const created = this.subtaskCoordinator.create({
-          sender, sessionId, session: { ...session, permissionMode: options.permissionMode ?? session.permissionMode }, model, streamFn: models.streamSimple.bind(models) as any, thinkingLevel, pricing: modelConfig.pricing, secrets: [apiKey], parentMcpSnapshot,
+          sender, sessionId, session: { ...session, permissionMode: options.permissionMode ?? session.permissionMode }, model, streamFn: models.streamSimple.bind(models) as any, thinkingLevel: piThinkingLevel, pricing: modelConfig.pricing, secrets: [apiKey], parentMcpSnapshot,
           resolveModel: childSelection => {
-            const requireChildProvider = () => {
-              const resolved = this.requireProvider(childSelection)
-              if (childSelection.thinkingLevel && childSelection.thinkingLevel !== 'off' && !resolved.model.reasoning) throw new Error('智能体专属模型不支持所选推理强度，请重新选择')
-              return resolved
-            }
+            const requireChildProvider = () => this.requireProvider(childSelection)
             const { provider: childProvider, model: childConfig, apiKey: childKey } = requireChildProvider()
             const child = createHarnessModelProvider(childProvider, childConfig, childKey, { sessionId, runId, source: 'subagent', store: this.database.modelTrace })
             return { model: child.model, streamFn: child.models.streamSimple.bind(child.models) as any,
-              thinkingLevel: childConfig.reasoning ? childSelection.thinkingLevel || 'medium' : 'off', pricing: childConfig.pricing, secrets: [childKey],
+              thinkingLevel: piThinkingLevelForModel(childConfig, childSelection.thinkingLevel), pricing: childConfig.pricing, secrets: [childKey],
               assertAvailable: () => { requireChildProvider() } }
           },
           publishActivities,
@@ -2576,7 +2576,7 @@ export class HarnessRuntime {
             + (workflow ? workflow.contractLoaded ? miraWorkflowAuthoringPrompt(this.workflowAuthoringHost!.authoringCatalog(sessionId)) : MIRA_WORKFLOW_AUTHORING_HINT : '')
             + (hookContexts.length ? `\n\nHook 上下文：\n${hookContexts.join('\n\n')}` : ''),
           model,
-          thinkingLevel,
+          thinkingLevel: piThinkingLevel,
           // prompt appends the complete current input, including text files or images, once.
           messages: history,
           tools: options.planning ? registeredTools.tools : [...registeredTools.tools, ...taskTools],
@@ -2871,7 +2871,7 @@ export class HarnessRuntime {
         void this.generateAutoTitle(sender, sessionId, models, model, autoTitleRevision)
       }
       if (origin === 'manual' && !options.planning && !options.goalRun) {
-        this.memoryCoordinator.scheduleAutoSave(sender, sessionId, models, model, modelConfig.reasoning ? selection.thinkingLevel || 'medium' : 'off', (message, targetModel) => this.toAgentMessage(message, targetModel, sessionId))
+        this.memoryCoordinator.scheduleAutoSave(sender, sessionId, models, model, piThinkingLevel, (message, targetModel) => this.toAgentMessage(message, targetModel, sessionId))
       }
       return { content: completedOutput + output, run }
     } catch (error) {

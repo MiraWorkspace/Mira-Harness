@@ -5,6 +5,7 @@ import { createModels, createProvider } from '@earendil-works/pi-ai'
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy'
 import { DEFAULT_CONTEXT_WINDOW, type ModelProviderSummary, type ProviderModelConfig } from '../../src/config/harness'
 import { lookupModelKnowledge } from '../../src/config/modelKnowledge'
+import { piThinkingLevelMap } from '../../src/config/modelEfforts'
 import { miraCompatibleMediaApi } from '../adapters/miraModelMedia'
 import { miraTracedModelApi, type MiraModelTraceContext } from '../adapters/miraModelTrace'
 
@@ -18,10 +19,17 @@ export function createHarnessModelProvider(provider: ModelProviderSummary, confi
   // Anthropic SDK adds /v1/messages itself; accept either form shown by the settings preview.
   const endpoint = modelApiBaseUrl(provider.endpoint, protocol, provider)
   const baseUrl = protocol === 'anthropic-messages' ? modelRequestUrl(provider.endpoint, protocol, provider).replace(/\/v1\/messages$/, '') : endpoint
+  const thinkingLevelMap = piThinkingLevelMap(configuredModel)
   const model = {
     id: configuredModel.id, name: configuredModel.name || configuredModel.id, api: protocol, provider: 'mira-openai', baseUrl,
     ...(protocol === 'anthropic-messages' && modelUsesBearerAuth(provider, protocol) && apiKey ? { headers: { Authorization: `Bearer ${apiKey}` } } : {}),
-    reasoning: configuredModel.reasoning, compat: configuredModel.reasoning ? { supportsReasoningEffort: true } : undefined,
+    reasoning: configuredModel.reasoning,
+    ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
+    compat: configuredModel.reasoning ? {
+      supportsReasoningEffort: true,
+      // 显式声明 efforts 的 Anthropic 模型按 adaptive thinking 发送精确档位；旧模型仍沿用 token budget。
+      ...(protocol === 'anthropic-messages' && configuredModel.efforts !== undefined ? { forceAdaptiveThinking: true } : {}),
+    } : undefined,
     input: supportsHarnessImages(configuredModel) ? ['text', 'image'] : ['text'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: configuredModel.contextWindow || DEFAULT_CONTEXT_WINDOW,
     // 未显式配置时沿用旧默认值；配置后按模型实际上限发送。
     maxTokens: configuredModel.maxTokens && configuredModel.maxTokens > 0 ? configuredModel.maxTokens : 8192,

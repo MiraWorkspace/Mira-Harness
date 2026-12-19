@@ -510,7 +510,7 @@ describe('first-party capability bridge', () => {
 
   it.each(harnessModelCalls)('$method preserves every supported reasoning level and strips untrusted model fields', async ({ method, params }) => {
     const entry = bridge({ appId: 'mira-harness', capabilities: ['harness:workbench'] })
-    for (const thinkingLevel of ['off', 'low', 'medium', 'high', undefined]) {
+    for (const thinkingLevel of ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'custom.effort', undefined]) {
       const selection = { providerId: 'p', modelId: 'm', ...(thinkingLevel === undefined ? {} : { thinkingLevel }) }
       await expect(entry.request(`harness.${method}`, { ...params, selection: { ...selection, apiKey: 'injected', endpoint: 'https://injected.invalid' } })).resolves.toEqual({ method })
       expect(entry.api.invokeFirstPartyHarness).toHaveBeenLastCalledWith('grant-for-app', method, expect.objectContaining({ selection }))
@@ -519,7 +519,7 @@ describe('first-party capability bridge', () => {
 
   it.each(harnessModelCalls)('$method rejects invalid reasoning levels before invoking the host', async ({ method, params }) => {
     const entry = bridge({ appId: 'mira-harness', capabilities: ['harness:workbench'] })
-    for (const thinkingLevel of ['minimal', 'xhigh', 'max', 'ultra', 'Medium', '', 'high\0', null, false, 1, ['high']]) {
+    for (const thinkingLevel of ['Ultra', 'very high', 'Medium', '-high', 'a'.repeat(33), '', 'high\0', null, false, 1, ['high']]) {
       await expect(entry.request(`harness.${method}`, { ...params, selection: { providerId: 'p', modelId: 'm', thinkingLevel } })).rejects.toMatchObject({ code: 'INVALID_REQUEST' })
     }
     for (const selection of [{ providerId: 'p\0', modelId: 'm' }, { providerId: 'p', modelId: 'm\0' }]) {

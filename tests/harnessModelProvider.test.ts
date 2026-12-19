@@ -2,9 +2,40 @@ import { createServer } from 'node:http'
 import { describe, expect, it } from 'vitest'
 import { createHarnessModelProvider, supportsHarnessImages } from '../electron/services/harnessModelProvider'
 import type { ModelProviderSummary, ProviderModelConfig } from '../src/config/harness'
+import { piThinkingLevelForModel, preferredModelThinkingLevel } from '../src/config/modelEfforts'
 
 const configuredModel: ProviderModelConfig = { id: 'local-model', enabled: true, reasoning: false, contextWindow: 8192 }
 const provider = { id: 'local', providerKey: 'ollama', name: 'Local', endpoint: 'http://127.0.0.1:12345/v1', models: [configuredModel], enabled: true, hasApiKey: false, createdAt: 0, updatedAt: 0 } as ModelProviderSummary
+
+async function captureProviderRequests(
+  protocol: 'openai-completions' | 'openai-responses' | 'anthropic-messages',
+  modelConfig: ProviderModelConfig,
+  reasoningLevels: Array<ReturnType<typeof piThinkingLevelForModel> | undefined>,
+) {
+  const bodies: any[] = []
+  const server = createServer(async (request, response) => {
+    const chunks: Buffer[] = []
+    for await (const chunk of request) chunks.push(Buffer.from(chunk))
+    bodies.push(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+    response.writeHead(400, { 'Content-Type': 'application/json' })
+    response.end(JSON.stringify({ error: { type: 'invalid_request_error', message: 'test response' } }))
+  })
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
+  try {
+    const port = (server.address() as { port: number }).port
+    const { model, models } = createHarnessModelProvider({
+      ...provider, protocol, endpoint: `http://127.0.0.1:${port}/v1`,
+    }, modelConfig, 'test-key')
+    for (const level of reasoningLevels) {
+      await models.completeSimple(model, { messages: [{ role: 'user', content: 'hello', timestamp: Date.now() }] } as any,
+        level === 'off' ? undefined : { reasoning: level as any })
+    }
+    return { bodies, model }
+  } finally {
+    server.closeAllConnections()
+    await new Promise<void>((done, reject) => server.close(error => error ? reject(error) : done()))
+  }
+}
 
 describe('createHarnessModelProvider', () => {
   it('uses the configured context window and ignores a retired input limit without changing the request ID', () => {
@@ -69,6 +100,58 @@ describe('createHarnessModelProvider', () => {
     const auth = await models.getProvider('mira-openai')!.auth.apiKey!.resolve({} as any)
 
     expect(auth).toEqual({ auth: { apiKey: 'configured-key' } })
+  })
+
+  it.each(['openai-completions', 'openai-responses'] as const)('maps dynamic efforts exactly through %s', async protocol => {
+    const cases: Array<{ efforts: string[]; selected: string[] }> = [
+      { efforts: ['high'], selected: ['high'] },
+      { efforts: ['none', 'high'], selected: ['none', 'high'] },
+      { efforts: ['off', 'low', 'high'], selected: ['off', 'low', 'high'] },
+      { efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'], selected: ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] },
+    ]
+    for (const entry of cases) {
+      const modelConfig: ProviderModelConfig = {
+        id: 'effort-model', enabled: true, reasoning: true, efforts: entry.efforts, contextWindow: 8192,
+      }
+      if (entry.efforts.length === 1) expect(preferredModelThinkingLevel(modelConfig)).toBe('high')
+      const { bodies } = await captureProviderRequests(protocol, modelConfig,
+        entry.selected.map(selected => piThinkingLevelForModel(modelConfig, selected)))
+      expect(bodies).toHaveLength(entry.selected.length)
+      entry.selected.forEach((selected, index) => {
+        const body = bodies[index]
+        if (protocol === 'openai-completions') expect(body.reasoning_effort).toBe(selected)
+        else expect(body.reasoning?.effort).toBe(selected)
+      })
+    }
+  })
+
+  it.each([
+    ['openai-completions', (body: any) => body.reasoning_effort],
+    ['openai-responses', (body: any) => body.reasoning?.effort],
+  ] as const)('keeps the legacy four-level behavior for models without efforts through %s', async (protocol, effort) => {
+    const modelConfig: ProviderModelConfig = {
+      id: 'legacy-model', enabled: true, reasoning: true, contextWindow: 8192,
+    }
+    const { bodies, model } = await captureProviderRequests(protocol, modelConfig, ['low', 'medium', 'high', undefined])
+    expect(model.thinkingLevelMap).toBeUndefined()
+    expect(bodies.map(effort)).toEqual(protocol === 'openai-completions' ? ['low', 'medium', 'high', undefined] : ['low', 'medium', 'high', 'none'])
+  })
+
+  it('keeps legacy Anthropic on token budgets and sends explicit dynamic efforts as adaptive efforts', async () => {
+    const legacy: ProviderModelConfig = { id: 'legacy-claude', enabled: true, reasoning: true, contextWindow: 8192 }
+    const legacyRequest = await captureProviderRequests('anthropic-messages', legacy, [piThinkingLevelForModel(legacy, 'medium')])
+    expect(legacyRequest.bodies[0].thinking).toMatchObject({ type: 'enabled' })
+    expect(legacyRequest.bodies[0].output_config).toBeUndefined()
+
+    const dynamic: ProviderModelConfig = {
+      id: 'adaptive-claude', enabled: true, reasoning: true, efforts: ['none', 'low', 'high', 'ultra'], contextWindow: 8192,
+    }
+    const { bodies, model } = await captureProviderRequests('anthropic-messages', dynamic,
+      ['none', 'high', 'ultra'].map(selected => piThinkingLevelForModel(dynamic, selected)))
+    expect(model.thinkingLevelMap).toMatchObject({ off: 'none', minimal: 'low', low: 'high', medium: 'ultra' })
+    expect(bodies[0].thinking).toEqual({ type: 'disabled' })
+    expect(bodies[1]).toMatchObject({ thinking: { type: 'adaptive' }, output_config: { effort: 'high' } })
+    expect(bodies[2]).toMatchObject({ thinking: { type: 'adaptive' }, output_config: { effort: 'ultra' } })
   })
 
   it.each([

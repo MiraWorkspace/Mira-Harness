@@ -1,11 +1,31 @@
 import { builtinProtocolProvider, modelApiBaseUrl, modelProtocol, modelRequestUrl, modelUsesBearerAuth } from '../../src/config/modelProtocol'
 import { ipcMain, net, shell } from 'electron'
-import { type ModelProviderInput } from '../../src/config/harness'
+import { type ModelMetadata, type ModelProviderInput } from '../../src/config/harness'
+import { effortsFromCapabilities } from '../../src/config/modelEfforts'
 import type { PlatformDatabase } from '../storage/database'
 import { ModelsDevCatalog } from '../services/modelsDev'
 
 export interface ModelIpcDependencies {
   database: PlatformDatabase
+}
+
+function providerItemMetadata(item: Record<string, unknown>): ModelMetadata {
+  const efforts = effortsFromCapabilities(item)
+  const name = typeof item.name === 'string' && item.name.trim() ? item.name.trim() : undefined
+  const reasoning = efforts?.length ? true : typeof item.reasoning === 'boolean' ? item.reasoning : undefined
+  return {
+    ...(name ? { name } : {}),
+    ...(reasoning !== undefined ? { reasoning } : {}),
+    ...(efforts?.length ? { efforts } : {}),
+  }
+}
+
+function mergeModelMetadata(base: ModelMetadata | undefined, explicit: ModelMetadata): ModelMetadata {
+  const merged = { ...(base || {}), ...explicit }
+  if (explicit.efforts?.length) merged.reasoning = true
+  if (merged.reasoning === false) delete merged.efforts
+  else if (merged.efforts?.length) merged.reasoning = true
+  return merged
 }
 
 export function registerModelIpcHandlers({ database }: ModelIpcDependencies) {
@@ -36,13 +56,27 @@ export function registerModelIpcHandlers({ database }: ModelIpcDependencies) {
       const response = await fetch(url, { headers, signal: controller.signal })
       if (!response.ok) return { models: [], error: `请求失败（HTTP ${response.status}）${!apiKey && provider.authMode !== 'none' ? '，请确认已填写 API Key' : ''}` }
       const payload = await response.json() as { data?: Array<Record<string, unknown>>, models?: Array<Record<string, unknown>> }
-      const ids = (payload.data || payload.models || []).map(item => {
+      const models: string[] = []
+      const seen = new Set<string>()
+      const providerMetadata = new Map<string, ModelMetadata>()
+      for (const item of payload.data || payload.models || []) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) continue
         const value = item.id ?? item.model ?? item.name
-        return typeof value === 'string' ? value.trim() : ''
-      })
-      const models = [...new Set(ids.filter(Boolean))]
+        const id = typeof value === 'string' ? value.trim() : ''
+        if (!id) continue
+        if (!seen.has(id)) { seen.add(id); models.push(id) }
+        const explicit = providerItemMetadata(item)
+        if (Object.keys(explicit).length) providerMetadata.set(id, mergeModelMetadata(providerMetadata.get(id), explicit))
+      }
       if (!models.length) return { models: [], error: '接口已响应，但未返回模型列表' }
-      return { models, metadata: await modelsDev.lookupMany(models) }
+      const catalogMetadata = await modelsDev.lookupMany(models, {
+        id: provider.id, slug: provider.slug, providerKey: provider.providerKey, name: provider.name, endpoint: provider.endpoint,
+      })
+      const metadata = Object.fromEntries(models.flatMap(id => {
+        const merged = mergeModelMetadata(catalogMetadata[id], providerMetadata.get(id) || {})
+        return Object.keys(merged).length ? [[id, merged]] : []
+      }))
+      return { models, metadata }
     } catch (error) {
       return { models: [], error: error instanceof Error && error.name === 'AbortError' ? '查询超时（60 秒）' : `查询失败：${error instanceof Error ? error.message : String(error)}` }
     } finally {

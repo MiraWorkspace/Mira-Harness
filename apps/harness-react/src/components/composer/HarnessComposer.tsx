@@ -17,7 +17,7 @@ import { parseMiraGoalCommand } from '../../../../../src/config/miraGoals'
 import type { PilotController } from '../../state/pilot-state'
 import { cn } from '../../lib/utils'
 import { appendComposerReferences, createMiraComposerDraftWriter, mergeComposerDrafts, readComposerDrafts, withoutComposerDraftOwners, type ComposerDraftConfig, type ComposerDraftSnapshot, type ComposerDraftSubmission, type ComposerTaskDraft } from '../../lib/composer-drafts'
-import { applyComposerReasoning, COMPOSER_REASONING_CHOICES } from '../../lib/model-reasoning'
+import { applyComposerReasoning, composerReasoningLevel, composerReasoningMeter, composerReasoningOptions, nextComposerReasoning, resolveSelectionForModels, selectionForModel } from '../../lib/model-reasoning'
 import { bestMiraSuggestionIndex, filterMiraSuggestions, findMiraPromptToken, formatMiraConversationReference, insertMiraPromptTrigger, miraPromptReplacementRange, nextMiraSuggestionIndex, type MiraPromptRange, type MiraPromptToken, type MiraPromptTrigger } from '../../lib/prompt-input-triggers'
 import { ComposerControlHint } from './ComposerControlHint'
 import { ComposerPermissionLabel } from './ComposerPermissionLabel'
@@ -245,8 +245,10 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
   const selectedProject = state.projects.find(project => project.id === (state.session ? state.session.projectId : draftProjectId))
   const availableModels = choices(state)
   const selectedModel = availableModels.find(model => model.providerId === state.selection?.providerId && model.modelId === state.selection?.modelId)
-  const reasoningLevel = state.selection?.thinkingLevel ?? 'medium'
-  const reasoningLabel = COMPOSER_REASONING_CHOICES.find(item => item.value === reasoningLevel)?.label ?? reasoningLevel
+  const reasoningChoices = composerReasoningOptions(selectedModel)
+  const reasoningLevel = composerReasoningLevel(selectedModel, state.selection?.thinkingLevel)
+  const reasoningLabel = reasoningChoices.find(item => item.value === reasoningLevel)?.label ?? ''
+  const adjustableReasoning = reasoningChoices.length > 1
   const queueSupported = controller.supportsMessageQueue
   const submissionOptionsSupported = controller.supportsQueueSubmissionOptions
   const appleKeyboard = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform)
@@ -307,7 +309,7 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
     { id: 'mcp', label: 'MCP 服务', description: '查看 MCP 状态与此会话的服务选择', icon: <Blocks size={16} /> },
     { id: 'model', label: '切换模型', description: '切换模型', icon: <Brain size={16} /> },
     ...(controller.supportsContextCompaction && sessionId && state.session?.draftState !== 'prepared' && !state.session?.archivedAt ? [{ id: 'compact', label: '压缩上下文', description: compactQueued || compactRunning ? '上下文压缩已在运行或排队' : state.running || confirmationPending || state.queue?.items.length ? '加入待发送，按顺序压缩上下文' : '压缩较早上下文，保留最近对话和完整历史', keywords: 'compact compress 压缩 上下文', icon: <Minimize2 size={16} /> }] : []),
-    ...(selectedModel?.reasoning ? [{ id: 'thinking', label: '推理强度', description: '调整推理强度', icon: <Brain size={16} /> }] : []),
+    ...(adjustableReasoning ? [{ id: 'thinking', label: '推理强度', description: '调整推理强度', icon: <Brain size={16} /> }] : []),
     { id: 'plan', label: '计划模式', description: planning ? '关闭计划模式' : '开启计划模式', icon: <Lightbulb size={16} /> },
     ...(sideConversationAvailable && sideCatalogReady ? ['side', 'btw'].filter(name => !sideCommandOverridden(name)).map(id => ({ id, label: id === 'side' ? '侧边对话' : '侧边对话（别名）', description: '在右侧新建独立侧边栏对话', keywords: '旁路 辅助对话 chat', icon: <MessageSquare size={16} /> })) : []),
     { id: 'delegation', label: '子任务委派', description: (state.session?.delegationEnabled ?? draftDelegation) ? '关闭子任务委派' : '开启子任务委派', icon: <Blocks size={16} /> },
@@ -572,6 +574,9 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
     preferencesLoad.current = draftWriter.load().then(value => {
       if (cycle !== preferencesCycle.current) return
       const restored = withoutComposerDraftOwners(mergeComposerDrafts(readComposerDrafts(value), latestDraftSnapshot.current, editedConfig.current), removedDraftOwners.current)
+      const currentModels = choices(controller.getSnapshot())
+      if (restored.recoveries) restored.recoveries = Object.fromEntries(Object.entries(restored.recoveries).map(([owner, items]) => [owner, items.map(item => ({ ...item, selection: resolveSelectionForModels(item.selection, currentModels) }))]))
+      if (restored.submissions) restored.submissions = Object.fromEntries(Object.entries(restored.submissions).map(([owner, item]) => [owner, item ? { ...item, selection: resolveSelectionForModels(item.selection, currentModels) } : undefined]))
       // 旧草稿只保存 config.permission；只迁移实际草稿，不把旧任务的最后一次选择当作新任务默认值。
       if (controller.supportsPermissionConfig && value && typeof value === 'object' && !('permissions' in value) && 'config' in value && !restored.permissions?.draft && (restored.drafts.draft || restored.fileDrafts.draft?.length || restored.draft && !restored.draft.sessionId)) {
         restored.permissions = { ...restored.permissions, draft: restored.config.permission }
@@ -680,7 +685,7 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
     if (wasInteractionBlocked.current && !interactionBlocked && active && keyboardActive && !state.sessionLoading && (!document.activeElement || document.activeElement === document.body)) editorRef.current?.focus({ preventScroll: true })
     wasInteractionBlocked.current = interactionBlocked
   }, [state.sessionLoading, active, keyboardActive, interactionBlocked])
-  useEffect(() => { if (!selectedModel?.reasoning || nextConfigBlocked) setReasoningOpen(false) }, [selectedModel?.reasoning, nextConfigBlocked])
+  useEffect(() => { if (!adjustableReasoning || nextConfigBlocked) setReasoningOpen(false) }, [adjustableReasoning, nextConfigBlocked])
   useEffect(() => { setHighlightedSuggestionId(restoredSuggestionId.current); restoredSuggestionId.current = undefined }, [tokenSignature, contextOpen, panelFilter])
   useEffect(() => {
     if (contextOpen && suggestionsOpen) focusSuggestionMenu()
@@ -731,14 +736,15 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
       if (!fromComposer && target?.closest?.('[role="dialog"]:not(.mira-conversation-find), [role="menu"]')) return
       if (!fromComposer && target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], .xterm')) return
       const key = event.key.toLowerCase()
-      if (isMiraPrimaryModifier(event) && !event.altKey && (key === 'm' || key === 't' && fromComposer && !event.shiftKey)) {
+      const cycleReasoning = key === 't' && fromComposer && !event.shiftKey && adjustableReasoning
+      if (isMiraPrimaryModifier(event) && !event.altKey && (key === 'm' || cycleReasoning)) {
         event.preventDefault()
         if (!nextConfigBlocked) {
-          if (event.key.toLowerCase() === 't' && !event.shiftKey && selectedModel?.reasoning) {
-            const next = COMPOSER_REASONING_CHOICES[(COMPOSER_REASONING_CHOICES.findIndex(item => item.value === reasoningLevel) + 1) % COMPOSER_REASONING_CHOICES.length]
-            const selection = applyComposerReasoning(controller.getSnapshot().selection, selectedModel, next.value)
+          if (cycleReasoning) {
+            const next = nextComposerReasoning(reasoningChoices, reasoningLevel)
+            const selection = next ? applyComposerReasoning(controller.getSnapshot().selection, selectedModel, next) : undefined
             if (selection) controller.select(selection)
-          } else if (event.key.toLowerCase() === 'm') {
+          } else if (key === 'm') {
             closeSuggestions()
             if (event.shiftKey) { if (!permissionBlocked) selectPermission(availablePermissions[(availablePermissions.findIndex(item => item.value === permission) + 1) % availablePermissions.length].value) }
             else { setModeOpen(false); setReasoningOpen(false); setModelOpen(open => !open) }
@@ -748,7 +754,7 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
     }
     window.addEventListener('keydown', handleShortcut)
     return () => window.removeEventListener('keydown', handleShortcut)
-  }, [active, keyboardActive, interactionBlocked, permissionBlocked, nextConfigBlocked, controller, sessionId, permission, permissionConfig, selectedModel, reasoningLevel, state.running, suggestionsOpen, modeOpen, modelOpen, reasoningOpen, queueConfirmation])
+  }, [active, keyboardActive, interactionBlocked, permissionBlocked, nextConfigBlocked, controller, sessionId, permission, permissionConfig, selectedModel, reasoningChoices, reasoningLevel, adjustableReasoning, state.running, suggestionsOpen, modeOpen, modelOpen, reasoningOpen, queueConfirmation])
   useEffect(() => {
     if (!active || !keyboardActive || !state.running || state.sessionLoading) return
     const stopFocusedTask = (event: globalThis.KeyboardEvent) => {
@@ -912,7 +918,7 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
     const owner = latestDraftSnapshot.current.draft ?? { id: crypto.randomUUID() }
     migratingDraft.current = owner.id
     setTaskDraft(owner)
-    const selection = state.selection
+    const selection = state.selection ? resolveSelectionForModels(state.selection, choices(controller.getSnapshot())) : undefined
     const currentOwner = () => latestDraftSnapshot.current.draft?.id === owner.id && (!isCurrent || isCurrent())
     if (!await controller.prepare(draftProjectId, currentOwner) || !currentOwner()) return undefined
     const created = controller.getSnapshot()
@@ -1342,7 +1348,10 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
         busyRef.current = true; setBusy(true); setComposerError('')
         try {
           if (goalCommand.action === 'pause') await controller.pauseGoal(sessionId, goal.revision, goal.id)
-          else if (goalCommand.action === 'resume') { if (!state.selection) throw new Error('请先选择模型'); await controller.resumeGoal(sessionId, goal.revision, goal.id, state.selection, permission) }
+          else if (goalCommand.action === 'resume') {
+            if (!state.selection) throw new Error('请先选择模型')
+            await controller.resumeGoal(sessionId, goal.revision, goal.id, resolveSelectionForModels(state.selection, choices(controller.getSnapshot())), permission)
+          }
           else if (goalCommand.action === 'clear') await controller.clearGoal(sessionId, goal.revision, goal.id)
           else if (goalCommand.action === 'budget') await controller.updateGoalBudget(sessionId, goalCommand.tokenBudget, goal.revision, goal.id)
           if ((ownerTextRevisions.current.get(owner) ?? 0) === revision) setDraft('', owner)
@@ -1388,7 +1397,7 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
         const submittedReferences = latestDraftSnapshot.current.fileDrafts[id] ?? references
         const previous = latestDraftSnapshot.current.submissions?.[id]
         const retry = previous && previous.text === text && JSON.stringify(previous.references) === JSON.stringify(submittedReferences)
-        const selection = { ...(retry ? previous.selection : controller.getSnapshot().selection!) }
+        const selection = { ...(retry ? resolveSelectionForModels(previous.selection, choices(controller.getSnapshot())) : resolveSelectionForModels(controller.getSnapshot().selection!, choices(controller.getSnapshot()))) }
         const submittedPlanning = retry ? previous.planning : planningForInput
         const submittedOptions = goalCommand && controller.getSnapshot().running && retry ? { ...previous.options, delivery: 'queue' as const } : retry ? previous.options : options
         const capturedDraft = retry ? previous.draft : submittedDraft
@@ -1459,7 +1468,7 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
     const owner = sessionId, revision = ownerTextRevisions.current.get(owner) ?? 0
     const previous = latestDraftSnapshot.current.submissions?.[owner]
     const retry = previous?.sideInput && previous.text === draft.trim()
-    const submission: ComposerDraftSubmission = retry ? previous : { id: crypto.randomUUID(), text: draft.trim(), references: [], planning: false, selection: { ...state.selection! }, options: { permissionMode: permission }, sideInput: true }
+    const submission: ComposerDraftSubmission = retry ? previous : { id: crypto.randomUUID(), text: draft.trim(), references: [], planning: false, selection: resolveSelectionForModels(state.selection!, choices(controller.getSnapshot())), options: { permissionMode: permission }, sideInput: true }
     const isCurrent = () => attachmentMounted.current && activeRef.current && !controller.getSnapshot().sessionLoading && controller.getSnapshot().session?.id === owner
     setSubmission(owner, submission); submittingRef.current.add(owner); setSubmitting([...submittingRef.current]); setComposerError('')
     try {
@@ -1491,7 +1500,7 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
     if (!activeRef.current || busyRef.current || submittingRef.current.has(item.sessionId) || current.sessionLoading || current.session?.id !== item.sessionId || !draftIsEmpty(item.sessionId)) return false
     setDraft(item.text, item.sessionId, undefined, restoreMiraContextPromptDocument(item.text, item.skillIds, item.pluginIds))
     setReferences(item.references.map(reference => ({ ...reference })), item.sessionId)
-    controller.select({ ...item.selection })
+    controller.select(resolveSelectionForModels(item.selection, choices(current)))
     if (submissionOptionsSupported) {
       const values = { ...latestDraftSnapshot.current.permissions, [item.sessionId]: item.permissionMode }
       latestDraftSnapshot.current = { ...latestDraftSnapshot.current, permissions: values }
@@ -1656,22 +1665,23 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
           <div className="harness-composer__right-actions" data-mira-toolbar-trailing>
             {showContextUsage && <MiraContextUsage key={draftKey} usage={usage} contextWindow={selectedModel?.contextWindow} disabled={Boolean(!active || state.sessionLoading)} />}
             {modelPickerStyle === 'combined' ? <Popover.Root open={active && modelOpen} onOpenChange={open => { setModelOpen(open && active); if (open) { closeSuggestions(); setModeOpen(false); setReasoningOpen(false) } }}>
-              <ComposerControlHint title="选择模型" shortcut={miraShortcutLabel('M')}><Popover.Trigger type="button" className="harness-composer__menu-trigger harness-composer__model-trigger mira-combined-model__trigger" data-model-open={active && modelOpen ? "true" : undefined} aria-label="模型" disabled={nextConfigBlocked}><Package size={16} className="mira-composer-model-icon" /><ComposerRollingLabel value={modelOpen ? '选择模型' : `${selectedModel?.modelName || selectedModel?.modelId || '选择模型'}${selectedModel?.reasoning ? ` ${reasoningLabel}` : ''}`} />{!modelOpen && <ChevronDown size={12} />}</Popover.Trigger></ComposerControlHint>
-              <MiraCombinedModelMenu open={active && modelOpen} models={availableModels} selected={selectedModel} reasoningLevel={reasoningLevel} container={portalContainer} disabled={nextConfigBlocked} shortcut={miraShortcutLabel('T')} onSelect={model => { if (!nextConfigBlocked && !busyRef.current) controller.select({ ...controller.getSnapshot().selection, providerId: model.providerId, modelId: model.modelId } satisfies ModelSelection) }} onReasoning={value => { if (nextConfigBlocked || busyRef.current) return; const selection = applyComposerReasoning(controller.getSnapshot().selection, selectedModel, value); if (selection) controller.select(selection) }} onManage={() => { setModelOpen(false); void controller.navigate('/settings/model-config') }} onRequestClose={() => setModelOpen(false)} onReturnFocus={() => { if (activeRef.current) editorRef.current?.focus() }} onEscapeKeyDown={escapeConfigurationMenu} />
+              <ComposerControlHint title="选择模型" shortcut={miraShortcutLabel('M')}><Popover.Trigger type="button" className="harness-composer__menu-trigger harness-composer__model-trigger mira-combined-model__trigger" data-model-open={active && modelOpen ? "true" : undefined} aria-label="模型" disabled={nextConfigBlocked}><Package size={16} className="mira-composer-model-icon" /><ComposerRollingLabel value={modelOpen ? '选择模型' : `${selectedModel?.modelName || selectedModel?.modelId || '选择模型'}${reasoningChoices.length ? ` ${reasoningLabel}` : ''}`} />{!modelOpen && <ChevronDown size={12} />}</Popover.Trigger></ComposerControlHint>
+              <MiraCombinedModelMenu open={active && modelOpen} models={availableModels} selected={selectedModel} reasoningLevel={reasoningLevel ?? ''} container={portalContainer} disabled={nextConfigBlocked} shortcut={miraShortcutLabel('T')} onSelect={model => { if (!nextConfigBlocked && !busyRef.current) controller.select(selectionForModel(controller.getSnapshot().selection, model)) }} onReasoning={value => { if (nextConfigBlocked || busyRef.current) return; const selection = applyComposerReasoning(controller.getSnapshot().selection, selectedModel, value); if (selection) controller.select(selection) }} onManage={() => { setModelOpen(false); void controller.navigate('/settings/model-config') }} onRequestClose={() => setModelOpen(false)} onReturnFocus={() => { if (activeRef.current) editorRef.current?.focus() }} onEscapeKeyDown={escapeConfigurationMenu} />
             </Popover.Root> : <>
             <DropdownMenu.Root modal={false} open={active && modelOpen} onOpenChange={open => { setModelOpen(open && active); if (open) { closeSuggestions(); setModeOpen(false); setReasoningOpen(false) } }}>
               <ComposerControlHint title={selectedModel ? `${selectedModel.providerName} / ${selectedModel.modelName || selectedModel.modelId}` : '选择模型'} shortcut={miraShortcutLabel('M')}><DropdownMenu.Trigger type="button" className="harness-composer__menu-trigger harness-composer__model-trigger" aria-label="模型" disabled={nextConfigBlocked}><Package size={16} className="mira-composer-model-icon" /><ComposerRollingLabel key={draftKey} value={selectedModel?.modelName || selectedModel?.modelId || '管理模型'} /><ChevronDown size={12} /></DropdownMenu.Trigger></ComposerControlHint>
-              <MiraModelMenu onEscapeKeyDown={escapeConfigurationMenu} open={active && modelOpen} ownerKey={draftKey} models={availableModels} selected={selectedModel} container={portalContainer} disabled={nextConfigBlocked} onSelect={model => { if (!nextConfigBlocked && !busyRef.current) controller.select({ ...controller.getSnapshot().selection, providerId: model.providerId, modelId: model.modelId } satisfies ModelSelection) }} onManage={() => void controller.navigate('/settings/model-config')} onReturnFocus={() => { if (activeRef.current) editorRef.current?.focus() }} />
+              <MiraModelMenu onEscapeKeyDown={escapeConfigurationMenu} open={active && modelOpen} ownerKey={draftKey} models={availableModels} selected={selectedModel} container={portalContainer} disabled={nextConfigBlocked} onSelect={model => { if (!nextConfigBlocked && !busyRef.current) controller.select(selectionForModel(controller.getSnapshot().selection, model)) }} onManage={() => void controller.navigate('/settings/model-config')} onReturnFocus={() => { if (activeRef.current) editorRef.current?.focus() }} />
             </DropdownMenu.Root>
-            {selectedModel?.reasoning && <DropdownMenu.Root modal={false} open={active && reasoningOpen} onOpenChange={open => { setReasoningOpen(open && !nextConfigBlocked); if (open) { closeSuggestions(); setModeOpen(false); setModelOpen(false) } }}>
-              <ComposerControlHint title={`推理强度：${reasoningLabel}`} shortcut={miraShortcutLabel('T')}><DropdownMenu.Trigger type="button" data-mira-toolbar-priority="3" className="harness-composer__menu-trigger harness-composer__reasoning-trigger" aria-label={`推理强度：${reasoningLabel}`} disabled={nextConfigBlocked}><Brain size={16} /><i className="mira-composer-reasoning-meter" aria-hidden="true"><i style={{ height: `${Math.max(0, COMPOSER_REASONING_CHOICES.findIndex(item => item.value === reasoningLevel)) / (COMPOSER_REASONING_CHOICES.length - 1) * 100}%` }} /></i><ComposerRollingLabel key={draftKey} value={reasoningLabel} /><ChevronDown size={12} /></DropdownMenu.Trigger></ComposerControlHint>
+            {adjustableReasoning && <DropdownMenu.Root modal={false} open={active && reasoningOpen} onOpenChange={open => { setReasoningOpen(open && !nextConfigBlocked); if (open) { closeSuggestions(); setModeOpen(false); setModelOpen(false) } }}>
+              <ComposerControlHint title={`推理强度：${reasoningLabel}`} shortcut={miraShortcutLabel('T')}><DropdownMenu.Trigger type="button" data-mira-toolbar-priority="3" className="harness-composer__menu-trigger harness-composer__reasoning-trigger" aria-label={`推理强度：${reasoningLabel}`} disabled={nextConfigBlocked}><Brain size={16} /><i className="mira-composer-reasoning-meter" aria-hidden="true"><i style={{ height: `${composerReasoningMeter(reasoningChoices, reasoningLevel)}%` }} /></i><ComposerRollingLabel key={draftKey} value={reasoningLabel} /><ChevronDown size={12} /></DropdownMenu.Trigger></ComposerControlHint>
               <DropdownMenu.Portal container={portalContainer}><DropdownMenu.Content align="end" side="top" sideOffset={4} className="harness-composer__menu harness-composer__reasoning-menu" {...reasoningMenuFocus.contentProps} onEscapeKeyDown={escapeConfigurationMenu}>
                 <DropdownMenu.Label className="harness-composer__menu-label">推理强度</DropdownMenu.Label>
                 <DropdownMenu.RadioGroup value={reasoningLevel} onValueChange={value => { if (nextConfigBlocked || busyRef.current) return; const selection = applyComposerReasoning(controller.getSnapshot().selection, selectedModel, value); if (selection) controller.select(selection) }}>
-                  <ComposerReasoningOptions />
+                  <ComposerReasoningOptions choices={reasoningChoices} />
                 </DropdownMenu.RadioGroup>
               </DropdownMenu.Content></DropdownMenu.Portal>
             </DropdownMenu.Root>}
+            {reasoningChoices.length === 1 && <ComposerControlHint title={`推理强度：${reasoningLabel}`}><span data-mira-toolbar-priority="3" className="harness-composer__menu-trigger harness-composer__reasoning-trigger mira-composer-reasoning-fixed" aria-label={`推理强度：${reasoningLabel}`}><Brain size={16} /><ComposerRollingLabel key={draftKey} value={reasoningLabel} /></span></ComposerControlHint>}
             </>}
             {referenceLoading && <LoaderCircle size={14} className="animate-spin" aria-label="正在读取引用对话" />}
             {state.running && !builtinSideInput && (!queueSupported || !hasInput) ? <ComposerControlHint title="停止任务" shortcut="Esc"><button type="button" className="harness-composer__send" aria-label="停止任务" disabled={!active} onClick={() => void controller.stop()}><Square size={14} fill="currentColor" /></button></ComposerControlHint> : <Tooltip.Root open={reverseSendHint || sendHintOpen} onOpenChange={setSendHintOpen}><Tooltip.Trigger asChild><button type="submit" className="harness-composer__send" aria-label={sendTitle} disabled={sendingBlocked || referenceLoading || attachmentBlocked || Boolean(failedUpload) || !hasInput} onClick={event => { pointerReverseRef.current = submissionOptionsSupported && state.running && (appleKeyboard ? event.metaKey : event.ctrlKey) }}>{busy || submitting.includes(draftKey) ? <LoaderCircle size={16} className="animate-spin" /> : <ArrowUp size={16} />}</button></Tooltip.Trigger><Tooltip.Portal container={portalContainer}><Tooltip.Content className="mira-composer-hint" side="top" sideOffset={6}>{sendTitle}<ShortcutKeys shortcut={reverseSendHint ? miraShortcutLabel('Enter') : sendKeyLabel} /></Tooltip.Content></Tooltip.Portal></Tooltip.Root>}
@@ -1696,5 +1706,5 @@ export const HarnessComposer = forwardRef<HarnessComposerHandle, HarnessComposer
 })
 
 function choices(state: ReturnType<PilotController['getSnapshot']>) {
-    return state.providers.flatMap(provider => isModelProviderAvailable(provider) ? provider.models.filter(model => model.enabled && Boolean(model.id.trim()) && (model.modelType || 'chat') === 'chat').map(model => ({ providerId: provider.id, providerKey: provider.providerKey, providerSlug: provider.slug, providerName: provider.name, providerLogo: provider.logo, modelId: model.id, modelName: model.name, reasoning: model.reasoning, multimodal: model.multimodal, contextWindow: model.contextWindow })) : [])
+    return state.providers.flatMap(provider => isModelProviderAvailable(provider) ? provider.models.filter(model => model.enabled && Boolean(model.id.trim()) && (model.modelType || 'chat') === 'chat').map(model => ({ providerId: provider.id, providerKey: provider.providerKey, providerSlug: provider.slug, providerName: provider.name, providerLogo: provider.logo, modelId: model.id, modelName: model.name, reasoning: model.reasoning, efforts: model.efforts, multimodal: model.multimodal, contextWindow: model.contextWindow })) : [])
 }

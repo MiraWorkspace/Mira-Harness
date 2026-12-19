@@ -34,13 +34,13 @@
           <el-form-item label="名称" :error="touched.name ? fieldErrors.name : ''"><el-input v-model="draft.name" :disabled="busy || Boolean(draft.revision)" maxlength="50" placeholder="例如 security-reviewer" aria-label="子智能体名称" @blur="touched.name = true" /></el-form-item>
           <template v-if="editorMode === 'structured' && form">
             <el-form-item><template #label>标识颜色<SettingsTooltip content="用于列表标记和对话中的子智能体名称。" placement="top"><button type="button" class="user-agents__help" aria-label="标识颜色说明"><AppIcon name="lucide:circle-help" /></button></SettingsTooltip></template><div role="radiogroup" aria-label="子智能体颜色" class="user-agents__colors"><button v-for="color in MIRA_USER_AGENT_COLORS" :key="color" type="button" role="radio" :aria-checked="form.color === color" :tabindex="(form.color || 'blue') === color ? 0 : -1" :disabled="busy" :aria-label="`子智能体颜色：${colorLabels[color]}`" @click="form.color = color" @keydown="changeColor($event, color)"><span class="user-agents__color" :data-color="color" aria-hidden="true" /></button></div></el-form-item>
-            <el-form-item label="模型"><div class="user-agents__model"><AgentModelSelect :model-value="modelValue" :providers="models" placement="bottom-end" :unavailable-label="form.modelSelection?.modelId" :disabled="busy || modelsBusy" label-for-control="子智能体模型" @change="selectModel" /><el-select v-if="form.modelSelection" :model-value="form.modelSelection.thinkingLevel || 'inherit'" :disabled="busy || modelUnavailable" aria-label="子智能体推理强度" @change="selectReasoning"><el-option label="默认推理" value="inherit" /><el-option label="关闭" value="off" /><el-option v-for="level in reasoningLevels" :key="level.value" :label="level.label" :value="level.value" :disabled="!selectedModel?.reasoning" /></el-select><el-button text :disabled="busy || modelsBusy" :loading="modelsBusy" aria-label="重新加载子智能体模型" @click="loadModels"><AppIcon name="lucide:refresh-cw" /></el-button></div></el-form-item>
+            <el-form-item label="模型"><div class="user-agents__model"><AgentModelSelect :model-value="modelValue" :providers="models" placement="bottom-end" :unavailable-label="form.modelSelection?.modelId" :disabled="busy || modelsBusy" label-for-control="子智能体模型" @change="selectModel" /><el-select v-if="form.modelSelection" :model-value="formReasoningValue" :disabled="busy || modelUnavailable" aria-label="子智能体推理强度" @change="selectReasoning"><el-option label="默认推理" value="inherit" /><el-option v-for="level in formReasoningOptions" :key="level.value" :label="level.label" :value="level.value" /></el-select><el-button text :disabled="busy || modelsBusy" :loading="modelsBusy" aria-label="重新加载子智能体模型" @click="loadModels"><AppIcon name="lucide:refresh-cw" /></el-button></div></el-form-item>
           </template>
           </div>
           <template v-if="editorMode === 'structured' && form">
             <p v-if="modelsError" class="user-agents__error" role="alert">{{ modelsError }}</p>
             <p v-if="modelUnavailable" class="user-agents__error" role="alert">配置的模型当前不可用，已保留原值。请选择可用模型或继承父任务模型。</p>
-            <p v-if="reasoningUnavailable" class="user-agents__error" role="alert">此模型不支持所选推理强度，请改为关闭或沿用模型默认。</p>
+            <p v-if="reasoningUnavailable" class="user-agents__error" role="alert">此模型不支持所选推理强度，请改为模型支持的档位或沿用模型默认。</p>
             <el-form-item label="用途说明" :error="touched.description ? fieldErrors.description : ''"><el-input v-model="form.description" :disabled="busy" maxlength="1024" placeholder="主智能体在什么情况下使用这个子智能体" aria-label="子智能体用途说明" @blur="touched.description = true" /></el-form-item>
             <el-form-item label="可用工具"><div class="user-agents__tool-mode"><el-select :model-value="form.tools === undefined ? 'inherit' : 'custom'" :disabled="busy" aria-label="子智能体工具模式" @change="selectToolsMode"><el-option label="继承角色工具" value="inherit" /><el-option label="自选工具" value="custom" /></el-select><SettingsTooltip content="工具选择只能缩小角色权限；自选为空表示不使用工具。MCP 沿用当前任务的授权。" placement="top"><button type="button" class="user-agents__help" aria-label="工具权限说明"><AppIcon name="lucide:circle-help" /></button></SettingsTooltip></div><el-checkbox-group v-if="form.tools !== undefined" v-model="form.tools" :disabled="busy" aria-label="子智能体可用工具" class="user-agents__tools"><el-checkbox v-for="tool in agentToolOptions" :key="tool.value" :value="tool.value" :aria-label="`可用工具：${tool.label}`">{{ tool.label }}</el-checkbox></el-checkbox-group><span v-if="form.disallowedTools?.length" class="user-agents__restriction">已保留原配置的工具排除规则，可通过编辑 Markdown 调整。</span></el-form-item>
             <el-form-item label="系统指令" :error="touched.systemPrompt ? fieldErrors.systemPrompt : ''"><el-input v-model="form.systemPrompt" type="textarea" :rows="3" :disabled="busy" resize="vertical" placeholder="描述任务处理方法、约束及输出要求" aria-label="子智能体系统指令" @blur="touched.systemPrompt = true" /></el-form-item>
@@ -66,10 +66,10 @@
             <div class="user-agents__override">
               <div class="user-agents__override-controls">
                 <AgentModelSelect :model-value="overrideModelValue(row)" :providers="models" :unavailable-label="row.setting?.modelSelection?.modelId" :disabled="Boolean(overrideBusy || modelsBusy || !row.setting || overrideState[row.key]?.pending)" :label-for-control="`${row.target.name} 模型`" @change="(value: string) => changeOverrideModel(row, value)" />
-                <el-select v-if="row.setting?.modelSelection" :model-value="row.setting.modelSelection.thinkingLevel || 'inherit'" :disabled="overrideBusy || overrideUnavailable(row) || overrideState[row.key]?.pending" :aria-label="`${row.target.name} 推理强度`" @change="(value: string) => changeOverrideReasoning(row, value)"><el-option label="模型默认推理" value="inherit" /><el-option label="关闭" value="off" /><el-option v-for="level in reasoningLevels" :key="level.value" :label="level.label" :value="level.value" :disabled="!overrideSelectedModel(row)?.reasoning" /></el-select>
+                <el-select v-if="row.setting?.modelSelection" :model-value="overrideReasoningValue(row)" :disabled="overrideBusy || overrideUnavailable(row) || overrideState[row.key]?.pending" :aria-label="`${row.target.name} 推理强度`" @change="(value: string) => changeOverrideReasoning(row, value)"><el-option label="模型默认推理" value="inherit" /><el-option v-for="level in overrideReasoningOptions(row)" :key="level.value" :label="level.label" :value="level.value" /></el-select>
               </div>
               <p v-if="overrideUnavailable(row)" class="user-agents__error" role="alert">配置的模型当前不可用，已保留原值；可选择继承父任务模型。</p>
-              <p v-else-if="overrideReasoningUnavailable(row)" class="user-agents__error" role="alert">此模型不支持所选推理强度，请改为关闭或模型默认。</p>
+              <p v-else-if="overrideReasoningUnavailable(row)" class="user-agents__error" role="alert">此模型不支持所选推理强度，请改为模型支持的档位或模型默认。</p>
               <p v-if="row.setting?.unavailableReason" class="user-agents__error" role="alert">{{ row.setting.unavailableReason }}</p>
               <p v-if="overrideState[row.key]?.error" class="user-agents__error" role="alert">{{ overrideState[row.key].error }}</p>
               <p v-if="overrideState[row.key]?.pending" role="status">正在保存…</p><p v-else-if="overrideState[row.key]?.saved" role="status">模型设置已保存</p>
@@ -92,6 +92,7 @@ import type { MiraUserAgentColor, MiraUserAgentItem, MiraUserAgentScope } from '
 import { isMiraUserAgentName, MIRA_RESERVED_USER_AGENTS } from '@/config/miraUserAgents'
 import { MIRA_USER_AGENT_COLORS, MIRA_USER_AGENT_TOOL_OPTIONS, readMiraUserAgentForm, writeMiraUserAgentForm, type MiraUserAgentForm } from '@/config/miraUserAgentEditor'
 import { MIRA_SUBTASK_AGENTS } from '@/config/miraAgents'
+import { isModelThinkingLevel, modelReasoningOptions, preferredModelThinkingLevel } from '@/config/modelEfforts'
 import { getPlatformApi } from '@/platform'
 import SettingsPageShell from '../settings/components/SettingsPageShell.vue'
 import SettingsScopeSelect from '../settings/components/SettingsScopeSelect.vue'
@@ -122,13 +123,18 @@ const agentToolOptions = computed(() => [
 ])
 const models = shallowRef<ModelProviderSummary[]>([]), modelsBusy = ref(false), modelsError = ref('')
 const colorLabels: Record<MiraUserAgentColor, string> = { red: '红色', blue: '蓝色', green: '绿色', yellow: '黄色', purple: '紫色', orange: '橙色', pink: '粉色', cyan: '青色' }
-const reasoningLevels = [{ value: 'low', label: '低' }, { value: 'medium', label: '中' }, { value: 'high', label: '高' }]
 const modelKey = (providerId: string, modelId: string) => JSON.stringify([providerId, modelId])
 const modelOptions = computed(() => models.value.filter(isModelProviderAvailable).flatMap(provider => provider.models.filter(model => model.enabled && model.id.trim()).map(model => ({ ...model, providerId: provider.id, key: modelKey(provider.id, model.id), label: `${provider.name} / ${model.id}` }))))
 const modelValue = computed(() => form.value?.modelSelection ? modelKey(form.value.modelSelection.providerId, form.value.modelSelection.modelId) : 'inherit')
 const selectedModel = computed(() => modelOptions.value.find(model => model.key === modelValue.value))
 const modelUnavailable = computed(() => Boolean(form.value?.modelSelection && !selectedModel.value))
-const reasoningUnavailable = computed(() => Boolean(form.value?.modelSelection?.thinkingLevel && form.value.modelSelection.thinkingLevel !== 'off' && !selectedModel.value?.reasoning))
+const formReasoningOptions = computed(() => modelReasoningOptions(selectedModel.value))
+const formReasoningValue = computed(() => {
+  const value = form.value?.modelSelection?.thinkingLevel
+  if (!value) return 'inherit'
+  return isModelThinkingLevel(selectedModel.value, value) ? preferredModelThinkingLevel(selectedModel.value, value) ?? 'inherit' : value
+})
+const reasoningUnavailable = computed(() => Boolean(form.value?.modelSelection?.thinkingLevel && selectedModel.value && !isModelThinkingLevel(selectedModel.value, form.value.modelSelection.thinkingLevel)))
 const overrides = shallowRef<MiraAgentModelSetting[]>([]), overrideBusy = ref(false), overrideError = ref('')
 const overrideState = ref<Record<string, { pending?: boolean; error?: string; saved?: boolean }>>({})
 type AgentModelRow = { key: string; target: MiraAgentModelTarget; label?: string; description: string; setting?: MiraAgentModelSetting }
@@ -144,7 +150,13 @@ const filteredOverrideGroups = computed(() => overrideGroups.value.map(group => 
 const overrideModelValue = (row: AgentModelRow) => row.setting?.modelSelection ? modelKey(row.setting.modelSelection.providerId, row.setting.modelSelection.modelId) : 'inherit'
 const overrideSelectedModel = (row: AgentModelRow) => modelOptions.value.find(model => model.key === overrideModelValue(row))
 const overrideUnavailable = (row: AgentModelRow) => Boolean(row.setting?.modelSelection && !overrideSelectedModel(row))
-const overrideReasoningUnavailable = (row: AgentModelRow) => Boolean(row.setting?.modelSelection?.thinkingLevel && row.setting.modelSelection.thinkingLevel !== 'off' && !overrideSelectedModel(row)?.reasoning)
+const overrideReasoningOptions = (row: AgentModelRow) => modelReasoningOptions(overrideSelectedModel(row))
+const overrideReasoningValue = (row: AgentModelRow) => {
+  const value = row.setting?.modelSelection?.thinkingLevel
+  if (!value) return 'inherit'
+  return isModelThinkingLevel(overrideSelectedModel(row), value) ? preferredModelThinkingLevel(overrideSelectedModel(row), value) ?? 'inherit' : value
+}
+const overrideReasoningUnavailable = (row: AgentModelRow) => Boolean(row.setting?.modelSelection?.thinkingLevel && overrideSelectedModel(row) && !isModelThinkingLevel(overrideSelectedModel(row), row.setting.modelSelection.thinkingLevel))
 let original = '', originalForm = '', mounted = true
 const dirty = computed(() => Boolean(draft.value && (JSON.stringify([draft.value.name, draft.value.source, draft.value.scope, draft.value.projectId]) !== original || editorMode.value === 'structured' && JSON.stringify(form.value) !== originalForm)))
 const projectId = computed(() => workspace.value === 'global' ? undefined : workspace.value)
@@ -173,11 +185,17 @@ async function persistOverride(row: AgentModelRow, modelSelection?: ModelSelecti
 function changeOverrideModel(row: AgentModelRow, value: string) {
   if (value === 'inherit') return persistOverride(row)
   const model = modelOptions.value.find(model => model.key === value)
-  if (model) return persistOverride(row, { providerId: model.providerId, modelId: model.id })
+  if (model) {
+    const previous = row.setting?.modelSelection?.thinkingLevel
+    const thinkingLevel = model.reasoning && previous !== undefined ? preferredModelThinkingLevel(model, previous) : undefined
+    return persistOverride(row, { providerId: model.providerId, modelId: model.id, ...(thinkingLevel === undefined ? {} : { thinkingLevel }) })
+  }
 }
 function changeOverrideReasoning(row: AgentModelRow, value: string) {
   const selection = row.setting?.modelSelection
-  if (!selection || overrideUnavailable(row) || !['inherit', 'off', 'low', 'medium', 'high'].includes(value) || value !== 'inherit' && value !== 'off' && !overrideSelectedModel(row)?.reasoning) return
+  const model = overrideSelectedModel(row)
+  if (!selection || overrideUnavailable(row) || value !== 'inherit' && !isModelThinkingLevel(model, value)) return
+  if (value !== 'inherit' && value !== 'off' && !modelReasoningOptions(model).some(option => option.value === value)) return
   return persistOverride(row, { providerId: selection.providerId, modelId: selection.modelId, ...(value === 'inherit' ? {} : { thinkingLevel: value as ThinkingLevel }) })
 }
 async function mayDiscard() {
@@ -214,13 +232,17 @@ function selectModel(value: string) {
   if (!form.value) return
   if (value === 'inherit') { form.value.modelSelection = undefined; return }
   const model = modelOptions.value.find(model => model.key === value)
-  if (model) form.value.modelSelection = { providerId: model.providerId, modelId: model.id, ...(model.reasoning && form.value.modelSelection?.thinkingLevel ? { thinkingLevel: form.value.modelSelection.thinkingLevel } : {}) }
+  if (model) {
+    const previous = form.value.modelSelection?.thinkingLevel
+    const thinkingLevel = model.reasoning && previous !== undefined ? preferredModelThinkingLevel(model, previous) : undefined
+    form.value.modelSelection = { providerId: model.providerId, modelId: model.id, ...(thinkingLevel === undefined ? {} : { thinkingLevel }) }
+  }
 }
 function selectToolsMode(value: string) { if (form.value) form.value.tools = value === 'inherit' ? undefined : form.value.tools || [] }
 function selectReasoning(value: string) {
   if (!form.value?.modelSelection) return
   if (value === 'inherit') form.value.modelSelection.thinkingLevel = undefined
-  else if (value === 'off' || selectedModel.value?.reasoning && ['low', 'medium', 'high'].includes(value)) form.value.modelSelection.thinkingLevel = value as ThinkingLevel
+  else if (formReasoningOptions.value.some(option => option.value === value) || !selectedModel.value?.reasoning && value === 'off') form.value.modelSelection.thinkingLevel = value as ThinkingLevel
 }
 async function loadModels() {
   if (!api || modelsBusy.value) return

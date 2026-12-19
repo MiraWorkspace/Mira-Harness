@@ -57,4 +57,12 @@ describe('AutomationStore', () => {
     database.close()
   })
 
+  it('persists extended effort tokens and rejects malformed ones', () => {
+    const { database, store } = createStore()
+    const input = { name: '极限档', projectId: 'project', trigger: { type: 'cron' as const, expression: '0 9 * * *' }, target: { type: 'new-session' as const }, prompt: '检查', model: { providerId: 'provider', modelId: 'model', thinkingLevel: 'ultra' }, permissionMode: 'default' as const }
+    expect(store.saveTask(input).model.thinkingLevel).toBe('ultra')
+    expect(() => store.saveTask({ ...input, model: { ...input.model, thinkingLevel: 'Bad Value' } })).toThrow('推理强度无效')
+    database.close()
+  })
+
 })

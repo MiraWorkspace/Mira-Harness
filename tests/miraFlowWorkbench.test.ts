@@ -16,6 +16,14 @@ describe('serializable Mira workflow workbench contract', () => {
     original.selection.modelId = 'changed'
     expect(parsed).toMatchObject({ args: { nested: { value: 1 } }, selection: { modelId: 'org/model', thinkingLevel: 'high' } })
   })
+  it('accepts safe model effort tokens and rejects malformed levels', () => {
+    for (const thinkingLevel of ['none', 'minimal', 'xhigh', 'max', 'ultra', 'custom.effort']) {
+      expect(parseMiraFlowWorkbenchRequest({ ...start, selection: { ...start.selection, thinkingLevel } })).toMatchObject({ selection: { thinkingLevel } })
+    }
+    for (const thinkingLevel of ['Ultra', 'very high', '-high', 'a'.repeat(33), '', 'high\0', null, false]) {
+      expect(() => parseMiraFlowWorkbenchRequest({ ...start, selection: { ...start.selection, thinkingLevel } })).toThrow('工作流请求无效')
+    }
+  })
   it.each(['loweredJs', 'driver', 'cwd', 'path', 'source', 'signal'])('rejects renderer-owned %s', field => {
     expect(() => parseMiraFlowWorkbenchRequest({ ...start, [field]: '/private/host-secret' })).toThrow('工作流请求无效')
   })

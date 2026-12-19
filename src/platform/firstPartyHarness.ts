@@ -7,6 +7,7 @@ import type { MiraAgentModelTarget } from '../config/miraAgentModels'
 import { validateMiraGoalBudget } from '../config/miraGoals'
 import { parseMiraFlowWorkbenchRequest } from '../config/miraFlowWorkbench'
 import type { MiraHistoryEditWorkspace } from '../config/miraFileRewind'
+import { isThinkingLevel } from '../config/modelEfforts'
 
 function fields(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Harness 请求参数无效')
@@ -67,7 +68,7 @@ function messageSubmissionOptions(value: unknown): HarnessMessageSubmissionOptio
 function selection(value: unknown, modelIdMax = 128): ModelSelection {
   const input = fields(value)
   const thinkingLevel = input.thinkingLevel
-  if (thinkingLevel !== undefined && thinkingLevel !== 'off' && thinkingLevel !== 'low' && thinkingLevel !== 'medium' && thinkingLevel !== 'high') throw new Error('推理强度无效')
+  if (thinkingLevel !== undefined && !isThinkingLevel(thinkingLevel)) throw new Error('推理强度无效')
   // Runtime 使用用户选择的推理档位；桥不能把它剥离后静默恢复为默认中档。
   return { providerId: string(input.providerId, '供应商 ID'), modelId: string(input.modelId, '模型 ID', modelIdMax), ...(thinkingLevel === undefined ? {} : { thinkingLevel }) }
 }

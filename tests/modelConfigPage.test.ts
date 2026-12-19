@@ -342,10 +342,10 @@ describe('two-level model service tree', () => {
   })
 
   it('adds and removes synchronized models directly and clears all instance models without losing remaining metadata', async () => {
-    const metadata = { name: '自动模型', reasoning: true, multimodal: true, toolCall: true, audioInput: true, videoInput: true, contextWindow: 200000, maxTokens: 64000 }
-    const existing = { ...model, multimodal: false, toolCall: false }
+    const metadata = { name: '自动模型', reasoning: true, efforts: ['none', 'low', 'high', 'max'], multimodal: true, toolCall: true, audioInput: true, videoInput: true, contextWindow: 200000, maxTokens: 64000 }
+    const existing = { ...model, multimodal: false, toolCall: false, efforts: ['low', 'high'] }
     const enriched = { ...existing, audioInput: true }
-    host.api.listModelProviderModels.mockResolvedValue({ models: ['test', 'new-model'], metadata: { test: { reasoning: false, multimodal: true, toolCall: true, audioInput: true }, 'new-model': metadata } })
+    host.api.listModelProviderModels.mockResolvedValue({ models: ['test', 'new-model'], metadata: { test: { reasoning: false, efforts: ['none', 'max'], multimodal: true, toolCall: true, audioInput: true }, 'new-model': metadata } })
     store.save({ ...original, models: [existing, { ...model, id: 'manual-model' }] })
     const view = setup(); await drain()
     await view.click(view.find(node => node.type === 'ElButton' && text(node).includes('同步模型')))
@@ -353,14 +353,14 @@ describe('two-level model service tree', () => {
     expect(text(view.find(node => node.props.class === 'disc-count'))).toBe('2')
     expect(view.find(node => node.props['aria-label'] === '移除 test').props['aria-pressed']).toBe(true)
     const icons = (node: VueTestNode): string[] => node.props.role === 'img' ? [node.props['aria-label'] as string] : node.children.flatMap(icons)
-    expect(icons(view.find(node => node.props['aria-label'] === '移除 test'))).toEqual(['文本', '音频', '推理'])
-    expect(icons(view.find(node => node.props['aria-label'] === '添加 new-model'))).toEqual(['文本', '视觉', '音频', '视频', '推理', '工具'])
+    expect(icons(view.find(node => node.props['aria-label'] === '移除 test'))).toEqual(['文本', '音频', '推理：低 / 高'])
+    expect(icons(view.find(node => node.props['aria-label'] === '添加 new-model'))).toEqual(['文本', '视觉', '音频', '视频', '推理：关闭 / 低 / 高 / 最大', '工具'])
     await view.click(view.find(node => node.props['aria-label'] === '添加 new-model'))
     expect(view.find(node => node.props['aria-label'] === '移除 new-model').props['aria-pressed']).toBe(true)
     await new Promise(resolve => setTimeout(resolve, 300)); await drain()
     expect(store.get('default')?.models).toEqual([enriched, { ...model, id: 'manual-model' }, { id: 'new-model', enabled: true, ...metadata }])
     const row = view.all().find(node => node.props.class === 'mrow' && text(node).includes('自动模型'))!
-    expect(icons(row)).toEqual(['文本', '视觉', '音频', '视频', '推理', '工具'])
+    expect(icons(row)).toEqual(['文本', '视觉', '音频', '视频', '推理：关闭 / 低 / 高 / 最大', '工具'])
     await view.click(view.find(node => node.props['aria-label'] === '移除 new-model'))
     await new Promise(resolve => setTimeout(resolve, 300)); await drain()
     expect(store.get('default')?.models).toEqual([enriched, { ...model, id: 'manual-model' }])
@@ -370,6 +370,24 @@ describe('two-level model service tree', () => {
     expect(store.get('default')?.models).toEqual([])
     expect(store.getSecret('default')).toBe('original-key')
     expect(host.api.listModelProviderModels).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows imported model efforts in capability tooltips and accessible labels', async () => {
+    store.save({
+      ...original,
+      models: [
+        { ...model, id: 'dynamic', name: '动态模型', efforts: ['none', 'low', 'xhigh', 'ultra'] },
+        { ...model, id: 'empty', name: '空档位模型', efforts: [] },
+        { ...model, id: 'legacy', name: '旧模型' },
+      ],
+    })
+    const view = setup(); await drain()
+    const icons = (node: VueTestNode): string[] => node.props.role === 'img' ? [node.props['aria-label'] as string] : node.children.flatMap(icons)
+    const row = (name: string) => view.all().find(node => node.props.class === 'mrow' && text(node).includes(name))!
+    expect(icons(row('动态模型'))).toEqual(['文本', '推理：关闭 / 低 / 极高 / 极限'])
+    expect(icons(row('空档位模型'))).toEqual(['文本', '推理：无可用档位'])
+    expect(icons(row('旧模型'))).toEqual(['文本', '推理：兼容四档（关闭 / 低 / 中 / 高）'])
+    expect(view.all().some(node => node.type === 'tooltip' && node.props.content === '推理：关闭 / 低 / 极高 / 极限')).toBe(true)
   })
 
   it.each([

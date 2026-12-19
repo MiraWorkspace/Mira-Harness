@@ -42,6 +42,96 @@ describe('Models.dev metadata', () => {
       relay: { models: { 'vendor/model': { name: 'Exact' } } },
     }, 'vendor/model')).toEqual({ name: 'Exact' })
   })
+  it('maps only effort reasoning options and does not infer efforts from toggles, budgets or empty lists', () => {
+    const catalog = {
+      a: {
+        models: {
+          effort: {
+            reasoning: true,
+            reasoning_options: [{ type: 'toggle' }, { type: 'effort', values: [' none ', 'low', 'off', 'high', 'high', 'max', 'xhigh', 'ultra', 'minimal'] }],
+          },
+          toggle: { reasoning: true, reasoning_options: [{ type: 'toggle' }] },
+          budget: { reasoning: true, reasoning_options: [{ type: 'budget_tokens', values: ['high'], min: 1024 }] },
+          empty: { reasoning: true, reasoning_options: [] },
+        },
+      },
+    }
+    expect(matchModelsDev(catalog, 'effort')).toEqual({ reasoning: true, efforts: ['none', 'low', 'high', 'max', 'xhigh', 'ultra', 'minimal'] })
+    expect(matchModelsDev(catalog, 'toggle')).toEqual({ reasoning: true })
+    expect(matchModelsDev(catalog, 'budget')).toEqual({ reasoning: true })
+    expect(matchModelsDev(catalog, 'empty')).toEqual({ reasoning: true })
+  })
+  it('prefers a matching provider entry by id, slug, providerKey, name or endpoint host before global matching', () => {
+    const catalog = {
+      mirror: {
+        id: 'mirror', name: 'Mirror', api: 'https://api.mirror.example/v1',
+        models: { shared: { name: 'Mirror', reasoning: true, reasoning_options: [{ type: 'effort', values: ['high'] }] } },
+      },
+      relay: {
+        id: 'relay', name: 'Relay', api: 'https://api.relay.example/v1',
+        models: { shared: { name: 'Relay', reasoning: true, reasoning_options: [{ type: 'effort', values: ['low'] }] } },
+      },
+    }
+    for (const identity of [
+      { id: 'relay' },
+      { slug: 'relay' },
+      { providerKey: 'relay' },
+      { name: 'Relay' },
+      { endpoint: 'https://api.relay.example/team/v1' },
+    ]) expect(matchModelsDev(catalog, 'shared', identity)).toEqual({ name: 'Relay', reasoning: true, efforts: ['low'] })
+    expect(matchModelsDev(catalog, 'shared')).toEqual({ name: 'Mirror', reasoning: true, efforts: ['high'] })
+  })
+  it('trusts a matched provider entry but uses canonical official metadata for custom or provider-less matches', () => {
+    const catalog = {
+      cortecs: {
+        id: 'cortecs', name: 'Cortecs', api: 'https://api.cortecs.ai/v1',
+        models: {
+          'gpt-6.1-sol': {
+            name: 'GPT-6.1 Sol', reasoning: true, canonical_model_id: 'openai/gpt-6.1-sol', tool_call: false,
+            reasoning_options: [{ type: 'effort', values: ['low', 'medium', 'high'] }],
+            limit: { context: 1050000, output: 128000 },
+          },
+        },
+      },
+      openai: {
+        id: 'openai', name: 'OpenAI',
+        models: {
+          'gpt-6.1-sol': {
+            name: 'GPT-6.1 Sol', reasoning: true, canonical_model_id: 'openai/gpt-6.1-sol', tool_call: true,
+            modalities: { input: ['text', 'image'] },
+            reasoning_options: [{ type: 'effort', values: ['low', 'medium', 'high', 'xhigh', 'max'] }],
+            limit: { context: 1050000, output: 128000 },
+          },
+        },
+      },
+    }
+    const official = {
+      name: 'GPT-6.1 Sol', reasoning: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      toolCall: true, multimodal: true, audioInput: false, videoInput: false, contextWindow: 1050000, maxTokens: 128000,
+    }
+    expect(matchModelsDev(catalog, 'gpt-6.1-sol', { slug: 'cortecs' })).toEqual({
+      name: 'GPT-6.1 Sol', reasoning: true, efforts: ['low', 'medium', 'high'], toolCall: false,
+      contextWindow: 1050000, maxTokens: 128000,
+    })
+    expect(matchModelsDev(catalog, 'gpt-6.1-sol')).toEqual(official)
+    expect(matchModelsDev(catalog, 'gpt-6.1-sol', { slug: 'chiyi', name: '词义', endpoint: 'https://custom.example/v1' })).toEqual(official)
+    expect(matchModelsDev(catalog, 'gpt-6.1-sol', { slug: 'openai' })).toEqual(official)
+    expect(matchModelsDev({
+      relay: { models: { local: { name: 'Local', reasoning: true, canonical_model_id: 'official/missing' } } },
+    }, 'local')).toEqual({ name: 'Local', reasoning: true })
+  })
+  it('passes provider identity through lookup and lookupMany', async () => {
+    const request = vi.fn(async () => new Response(JSON.stringify({
+      mirror: { models: { shared: { name: 'Mirror', reasoning: true, reasoning_options: [{ type: 'effort', values: ['high'] }] } } },
+      relay: { models: { shared: { name: 'Relay', reasoning: true, reasoning_options: [{ type: 'effort', values: ['low'] }] } } },
+    })))
+    const service = new ModelsDevCatalog(request)
+    expect((await service.lookup('shared', { slug: 'relay' })).model).toEqual({ name: 'Relay', reasoning: true, efforts: ['low'] })
+    expect(await service.lookupMany(['shared'], { name: 'Relay' })).toEqual({
+      shared: { name: 'Relay', reasoning: true, efforts: ['low'] },
+    })
+    expect(request).toHaveBeenCalledOnce()
+  })
   it('recognizes MIME image input and partial metadata', () => {
     expect(matchModelsDev({ a: { models: { vision: { modalities: { input: ['text', 'image/png'] } } } } }, 'vision')).toEqual({ multimodal: true, audioInput: false, videoInput: false })
     expect(matchModelsDev({ a: { models: { partial: { name: 'Partial' } } } }, 'partial')).toEqual({ name: 'Partial' })

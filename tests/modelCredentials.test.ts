@@ -66,21 +66,21 @@ describe('API key configuration flow', () => {
     expect(host.api.saveModelProvider).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true }))
   })
   it('shows discovered capabilities and saves the catalog metadata before verification', async () => {
-    const metadata = { name: '自动名称', reasoning: true, multimodal: true, toolCall: true, audioInput: true, videoInput: true, contextWindow: 200000, maxTokens: 64000 }
+    const metadata = { name: '自动名称', reasoning: true, efforts: ['none', 'low', 'high'], multimodal: true, toolCall: true, audioInput: true, videoInput: true, contextWindow: 200000, maxTokens: 64000 }
     host.api.listModelProviderModels.mockResolvedValue({ models: ['model-a', 'model-b'], metadata: { 'model-b': metadata } })
     const view = setup(); await view.instance.openKey(); await view.key('test-key'); await view.click('下一步')
-    expect(view.all().filter(node => node.props.role === 'img').map(node => node.props['aria-label'])).toEqual(['文本', '文本', '视觉', '音频', '视频', '推理', '工具'])
+    expect(view.all().filter(node => node.props.role === 'img').map(node => node.props['aria-label'])).toEqual(['文本', '文本', '视觉', '音频', '视频', '推理：关闭 / 低 / 高', '工具'])
     await view.pick(['model-b']); await view.click('添加所选模型')
     expect(host.api.testModelProvider).toHaveBeenCalledWith(expect.objectContaining({ models: [{ id: 'model-b', enabled: true, ...metadata }] }), 'model-b')
     expect(host.api.saveModelProvider).toHaveBeenLastCalledWith(expect.objectContaining({ models: [{ id: 'model-b', enabled: true, ...metadata }], enabled: true }))
   })
   it('preserves configured capabilities and token limits when selecting an existing model again', async () => {
     const existing = { id: 'model-a', name: '手动名称', enabled: true, reasoning: false, multimodal: false, contextWindow: 8192, maxTokens: 1234 }
-    host.api.listModelProviderModels.mockResolvedValue({ models: ['model-a'], metadata: { 'model-a': { reasoning: true, multimodal: true, toolCall: true, audioInput: true, contextWindow: 200000, maxTokens: 64000 } } })
+    host.api.listModelProviderModels.mockResolvedValue({ models: ['model-a'], metadata: { 'model-a': { reasoning: true, efforts: ['off', 'high'], multimodal: true, toolCall: true, audioInput: true, contextWindow: 200000, maxTokens: 64000 } } })
     const view = setup({ models: [existing] }); await view.instance.openKey(); await view.key('test-key'); await view.click('下一步')
     expect(view.all().filter(node => node.props.role === 'img').map(node => node.props['aria-label'])).toEqual(['文本', '音频', '工具'])
     await view.pick(['model-a']); await view.click('添加所选模型')
-    expect(host.api.testModelProvider).toHaveBeenCalledWith(expect.objectContaining({ models: [{ ...existing, toolCall: true, audioInput: true }] }), 'model-a')
+    expect(host.api.testModelProvider).toHaveBeenCalledWith(expect.objectContaining({ models: [{ ...existing, toolCall: true, audioInput: true, efforts: ['off', 'high'] }] }), 'model-a')
   })
   it('keeps a saved key when model selection is skipped', async () => {
     const view = setup(); await view.instance.openKey(); await view.key('test-key'); await view.click('下一步'); await view.click('跳过')
@@ -107,14 +107,14 @@ describe('API key configuration flow', () => {
   it('supports selecting one model or testing all models with the saved key', async () => {
     const models = ['model-a', 'model-b'].map((id, index) => ({ id, enabled: true, reasoning: index === 1, multimodal: index === 1, contextWindow: 8192 }))
     const view = setup({ models }, 'saved-key'); await view.instance.openTest(); await drain()
-    expect(view.all().filter(node => node.props.role === 'img').map(node => node.props['aria-label'])).toEqual(['文本', '文本', '视觉', '推理'])
+    expect(view.all().filter(node => node.props.role === 'img').map(node => node.props['aria-label'])).toEqual(['文本', '文本', '视觉', '推理：兼容四档（关闭 / 低 / 中 / 高）'])
     await view.click('开始')
     expect(host.api.testModelProvider).toHaveBeenCalledTimes(1)
     expect(host.api.testModelProvider).toHaveBeenLastCalledWith(expect.anything(), 'model-a')
     await view.click('检测所有模型')
     expect(host.api.testModelProvider).toHaveBeenCalledTimes(3)
     expect(view.all().filter(node => node.props.class === 'credential-result')).toHaveLength(2)
-    expect(view.all().filter(node => node.props.role === 'img').map(node => node.props['aria-label'])).toEqual(['文本', '文本', '视觉', '推理', '文本', '文本', '视觉', '推理'])
+    expect(view.all().filter(node => node.props.role === 'img').map(node => node.props['aria-label'])).toEqual(['文本', '文本', '视觉', '推理：兼容四档（关闭 / 低 / 中 / 高）', '文本', '文本', '视觉', '推理：兼容四档（关闭 / 低 / 中 / 高）'])
   })
   it('shows the empty manager and explicitly clears a configured key on deletion', async () => {
     const view = setup({}, 'saved-key'); await view.instance.removeKey(); await drain()

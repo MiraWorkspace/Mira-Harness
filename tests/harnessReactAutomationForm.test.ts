@@ -72,6 +72,26 @@ describe('React automation form maps to the existing scheduler contract', () => 
     expect(automationInputForForm({ taskId: task.id, form: value, baseline: '' }, catalogs, now)).toMatchObject({ id: 'task', permissionMode: 'default', enabled: false, model: { thinkingLevel: 'low' } })
   })
 
+  it('derives a model-specific default only for new tasks and preserves an unsupported saved effort for explicit errors', () => {
+    const dynamicProviders: ModelProviderSummary[] = [{ ...providers[0], models: [{ id: 'grouped', enabled: true, reasoning: true, efforts: ['low', 'high', 'max'] }] }]
+    const value = newAutomationForm(projects, dynamicProviders, now)
+    expect(value.thinkingLevel).toBe('high')
+    expect(automationInputForForm({ form: { ...value, prompt: '动态任务' }, baseline: '' }, { ...catalogs, providers: dynamicProviders }, now).model.thinkingLevel).toBe('high')
+
+    const task = { id: 'legacy', name: 'Legacy', prompt: 'Prompt', projectId: 'project', trigger: { type: 'cron', expression: '0 8 * * *' }, target: { type: 'new-session' }, model: { providerId: 'provider:one', modelId: 'grouped', thinkingLevel: 'xhigh' }, permissionMode: 'default', enabled: true, createdAt: 1, updatedAt: 1 } as AutomationTask
+    const reopened = automationFormForTask(task, projects, dynamicProviders)
+    expect(reopened.thinkingLevel).toBe('xhigh')
+    expect(() => automationInputForForm({ taskId: task.id, form: reopened, baseline: '' }, { ...catalogs, providers: dynamicProviders }, now)).toThrow('不支持该推理强度')
+  })
+
+  it('accepts external effort tokens in drafts and saves them only when the selected model advertises them', () => {
+    const externalProviders: ModelProviderSummary[] = [{ ...providers[0], models: [{ id: 'external', enabled: true, reasoning: true, efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }] }]
+    const draft = { taskId: 'external', form: { ...newAutomationForm(projects, externalProviders, now), prompt: '外部档位', thinkingLevel: 'ultra' }, baseline: '{}' }
+    expect(readAutomationDraft({ ...draft, form: { ...draft.form, thinkingLevel: 'custom-effort' } })).toMatchObject({ form: { thinkingLevel: 'custom-effort' } })
+    expect(readAutomationDraft({ ...draft, form: { ...draft.form, thinkingLevel: 'Invalid Token' } })).toBeUndefined()
+    expect(automationInputForForm(draft, { ...catalogs, providers: externalProviders }, now).model.thinkingLevel).toBe('ultra')
+  })
+
   it('uses the triggering conversation for session-completed tasks', () => {
     const value = { ...form(), frequency: 'event' as const, targetType: 'existing-session' as const, sessionId: 'wrong-project' }
     expect(automationInputForForm({ form: value, baseline: '' }, catalogs, now).target).toEqual({ type: 'new-session' })

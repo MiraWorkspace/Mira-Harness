@@ -12,6 +12,7 @@ import type { SubtaskToolRegistry, SubtaskToolScope } from './subtaskRuntime'
 import { withUsageCost } from './usageCost'
 import type { MiraAgentModelTarget } from '../../src/config/miraAgentModels'
 import { matchesMiraAgentToolRule } from '../../src/config/miraAgentToolRules'
+import type { PiThinkingLevel } from '../../src/config/modelEfforts'
 
 type CreateSubtasksOptions = {
   sender: WebContents | undefined
@@ -19,14 +20,14 @@ type CreateSubtasksOptions = {
   session: HarnessSession
   model: any
   streamFn: any
-  thinkingLevel: string
+  thinkingLevel: PiThinkingLevel
   pricing: any
   secrets?: string[]
   /** Selected, connected parent-startup service identities, including services with zero tools. */
   parentMcpSnapshot?: readonly { id: string; name: string }[]
   publishActivities: () => void
   toolsForTask: (role: HarnessSubtaskRole, taskId: string, scope: SubtaskToolScope, secrets?: string[]) => any[] | SubtaskToolRegistry
-  resolveModel?: (selection: ModelSelection) => { model: any; streamFn: any; thinkingLevel: string; pricing?: any; secrets?: string[]; assertAvailable?: () => void }
+  resolveModel?: (selection: ModelSelection) => { model: any; streamFn: any; thinkingLevel: PiThinkingLevel; pricing?: any; secrets?: string[]; assertAvailable?: () => void }
   preflightToolCall: (name: string, args: unknown) => Promise<any>
   resolveParentToolCallId?: (providerCallId: string, args: unknown) => string
   getParentAgent: () => Agent | undefined

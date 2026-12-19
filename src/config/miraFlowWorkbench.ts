@@ -1,4 +1,5 @@
 import { isPermissionMode, type ModelSelection, type PermissionMode } from './harness'
+import { isThinkingLevel } from './modelEfforts'
 import { validateMiraWorkflowMeta, type MiraWorkflowDocument, type MiraWorkflowEntry, type MiraWorkflowPreview, type MiraWorkflowScope, type MiraWorkflowWrite } from './miraWorkflows'
 import type { ActorRecord, ArtifactVersionRecord, NodeRecord, RunRecord, StoredEvent } from '../../packages/mira-flow-kit/src/engine/mira-types'
 import type { MiraFlowReviewGraph } from './miraFlowReview'
@@ -56,7 +57,7 @@ function model(value: unknown) {
   id(value.providerId)
   // Provider model ids can include namespaces, unlike session/project identity.
   if (typeof value.modelId !== 'string' || !value.modelId.trim() || value.modelId.length > 256 || /[\u0000-\u001f\u007f]/.test(value.modelId)) invalid()
-  if (value.thinkingLevel !== undefined && !['off', 'low', 'medium', 'high'].includes(value.thinkingLevel as string)) invalid()
+  if (value.thinkingLevel !== undefined && !isThinkingLevel(value.thinkingLevel)) invalid()
 }
 /** Reject non-JSON, accessors, cycles, unusual prototypes and prototype-polluting keys before cloning. */
 function json(value: unknown, seen = new Set<object>(), depth = 0, omitUndefined = true): void {

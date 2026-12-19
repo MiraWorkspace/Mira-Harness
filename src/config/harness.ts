@@ -4,6 +4,7 @@ import type { MiraPromptCommandInput } from './miraPromptCommands'
 import type { MiraFlowReview } from './miraFlowReview'
 import type { MiraModelError } from './miraModelErrors'
 import type { MiraUserAgentColor } from './miraUserAgents'
+import type { ThinkingLevel } from './modelEfforts'
 
 export type PermissionMode = 'default' | 'auto-approve' | 'full'
 
@@ -12,7 +13,7 @@ export function isPermissionMode(value: unknown): value is PermissionMode {
 }
 export type HarnessSessionStatus = 'active' | 'completed' | 'failed'
 export type HarnessTitleSource = 'auto' | 'manual'
-export type ThinkingLevel = 'off' | 'low' | 'medium' | 'high'
+export type { ThinkingLevel } from './modelEfforts'
 export type SendShortcut = 'enter' | 'mod-enter'
 
 export interface HarnessSkillMarketItem {
@@ -880,6 +881,8 @@ export interface ProviderModelConfig {
   enabled: boolean
   modelType?: 'chat' | 'image' | 'embedding' | 'reranking'
   reasoning: boolean
+  /** 模型提供方允许的原始推理档位；缺失时沿用旧的四档默认值。 */
+  efforts?: string[]
   toolCall?: boolean
   multimodal?: boolean
   audioInput?: boolean
@@ -891,7 +894,7 @@ export interface ProviderModelConfig {
   pricing?: ModelPricing
 }
 
-export type ModelMetadata = Partial<Pick<ProviderModelConfig, 'name' | 'modelType' | 'reasoning' | 'toolCall' | 'multimodal' | 'audioInput' | 'videoInput' | 'contextWindow' | 'maxTokens'>>
+export type ModelMetadata = Partial<Pick<ProviderModelConfig, 'name' | 'modelType' | 'reasoning' | 'efforts' | 'toolCall' | 'multimodal' | 'audioInput' | 'videoInput' | 'contextWindow' | 'maxTokens'>>
 export interface ModelMetadataResult { model?: ModelMetadata, error?: string }
 
 export interface ModelProviderSummary {

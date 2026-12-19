@@ -1,6 +1,7 @@
 import { HARNESS_ATTACHMENT_MEDIA_TYPES, type HarnessFileReference, type HarnessMessageSubmissionOptions, type HarnessQueuedMessage, type ModelSelection, type PermissionMode, type ThinkingLevel } from '../../../../src/config/harness'
 import { validateMiraPromptDocument, type MiraPromptDocument } from './prompt-editor-document'
 import { isMiraPluginId } from '../../../../src/config/miraPlugins'
+import { isThinkingLevel } from '../../../../src/config/modelEfforts'
 
 export interface ComposerDraftConfig {
   permission: PermissionMode
@@ -71,7 +72,7 @@ function submission(value: unknown): ComposerDraftSubmission | undefined {
   const item = object(value), selection = object(item.selection)
   const text = (value: unknown, limit: number) => typeof value === 'string' && Boolean(value.trim()) && value.length <= limit && !value.includes('\0')
   if (!text(item.id, 128) || typeof item.text !== 'string' || item.text.length > 100_000 || item.text.includes('\0') || !text(selection.providerId, 256) || !text(selection.modelId, 256)) return
-  if (selection.thinkingLevel !== undefined && !['off', 'low', 'medium', 'high'].includes(selection.thinkingLevel as string)) return
+  if (selection.thinkingLevel !== undefined && !isThinkingLevel(selection.thinkingLevel)) return
   if (typeof item.planning !== 'boolean') return
   if (item.sideInput !== undefined && (item.sideInput !== true || item.planning !== false || !/^\/(side|btw)\s+\S/i.test(item.text as string))) return
   if (!Array.isArray(item.references) || item.references.length > 12) return

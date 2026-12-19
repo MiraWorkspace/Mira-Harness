@@ -1,6 +1,7 @@
 import { validateAutomationScheduleRule, type AutomationScheduleRule } from '../../../../../src/config/automationRepeat'
 import { buildCronExpression, describeSemanticSchedule, type SemanticSchedule } from '../../../../../src/config/automationSchedule'
 import { isModelProviderAvailable, type AutomationTask, type AutomationTaskInput, type AutomationTrigger, type HarnessProject, type HarnessSessionSummary, type ModelProviderSummary, type PermissionConfig, type PermissionMode, type ThinkingLevel } from '../../../../../src/config/harness'
+import { isModelThinkingLevel, isThinkingLevel, preferredModelThinkingLevel } from '../../../../../src/config/modelEfforts'
 
 export const AUTOMATION_DRAFT_KEY = 'harness-react-automation-draft'
 export const AUTOMATION_FREQUENCIES = [
@@ -34,7 +35,7 @@ export interface AutomationDraft { taskId?: string; form: AutomationForm; baseli
 export interface AutomationCatalogs { projects: HarnessProject[]; sessions: HarnessSessionSummary[]; providers: ModelProviderSummary[]; permission: PermissionConfig }
 
 export function automationModels(providers: ModelProviderSummary[]) {
-  return providers.filter(isModelProviderAvailable).flatMap(provider => provider.models.filter(model => model.enabled).map(model => ({ key: JSON.stringify([provider.id, model.id]), providerId: provider.id, modelId: model.id, label: `${provider.name} · ${model.id}`, reasoning: model.reasoning })))
+  return providers.filter(isModelProviderAvailable).flatMap(provider => provider.models.filter(model => model.enabled).map(model => ({ key: JSON.stringify([provider.id, model.id]), providerId: provider.id, modelId: model.id, label: `${provider.name} · ${model.id}`, reasoning: model.reasoning, efforts: model.efforts })))
 }
 export function automationLocalTime(timestamp: number) {
   const date = new Date(timestamp)
@@ -42,7 +43,8 @@ export function automationLocalTime(timestamp: number) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 export function newAutomationForm(projects: HarnessProject[], providers: ModelProviderSummary[], now = Date.now()): AutomationForm {
-  return { name: '', prompt: '', projectId: projects.find(project => project.directoryExists)?.id || '', modelKey: automationModels(providers)[0]?.key || '', thinkingLevel: 'medium', permissionMode: 'default', targetType: 'new-session', sessionId: '', frequency: 'daily', time: '09:00', interval: 1, weekdays: [1], monthlyDay: 1, onceAt: automationLocalTime(now + 24 * 60 * 60 * 1000), expression: '0 9 * * 1-5', validityEnabled: false, validFrom: '', validUntil: '', enabled: true }
+  const model = automationModels(providers)[0]
+  return { name: '', prompt: '', projectId: projects.find(project => project.directoryExists)?.id || '', modelKey: model?.key || '', thinkingLevel: preferredModelThinkingLevel(model, 'medium') ?? 'medium', permissionMode: 'default', targetType: 'new-session', sessionId: '', frequency: 'daily', time: '09:00', interval: 1, weekdays: [1], monthlyDay: 1, onceAt: automationLocalTime(now + 24 * 60 * 60 * 1000), expression: '0 9 * * 1-5', validityEnabled: false, validFrom: '', validUntil: '', enabled: true }
 }
 export function applyAutomationTrigger(form: AutomationForm, trigger: AutomationTrigger): AutomationForm {
   if (trigger.type === 'once') return { ...form, frequency: 'once', onceAt: automationLocalTime(trigger.scheduledAt) }
@@ -97,6 +99,7 @@ export function automationInputForForm(draft: AutomationDraft, catalogs: Automat
   if (!project?.directoryExists) throw new Error('请选择可用项目')
   const model = automationModels(catalogs.providers).find(model => model.key === form.modelKey)
   if (!model) throw new Error('请选择可用模型')
+  if (model.reasoning && !isModelThinkingLevel(model, form.thinkingLevel)) throw new Error('所选模型不支持该推理强度，请重新选择')
   if (form.permissionMode === 'full' && !catalogs.permission.fullAccessEnabled || form.permissionMode === 'auto-approve' && !catalogs.permission.autoApproveEnabled) throw new Error('所选权限未启用')
   const trigger = automationTriggerForForm(form, now)
   const target = trigger.type === 'session-completed' || form.targetType === 'new-session' ? { type: 'new-session' as const } : { type: 'existing-session' as const, sessionId: form.sessionId }
@@ -113,6 +116,6 @@ export function readAutomationDraft(value: unknown): AutomationDraft | undefined
   const draft = value as Partial<AutomationDraft>, form = draft.form
   if (!form || typeof form !== 'object' || typeof draft.baseline !== 'string') return
   for (const field of ['name', 'prompt', 'projectId', 'modelKey', 'sessionId', 'time', 'onceAt', 'expression', 'validFrom', 'validUntil'] as const) if (typeof form[field] !== 'string') return
-  if (form.name.length > 80 || form.prompt.length > 6000 || !AUTOMATION_FREQUENCIES.some(([value]) => value === form.frequency) || !['default', 'auto-approve', 'full'].includes(form.permissionMode) || !['off', 'low', 'medium', 'high'].includes(form.thinkingLevel) || !['new-session', 'existing-session'].includes(form.targetType) || !Array.isArray(form.weekdays) || form.weekdays.some(day => !Number.isInteger(day) || day < 0 || day > 6) || typeof form.interval !== 'number' || !Number.isFinite(form.interval) || typeof form.validityEnabled !== 'boolean' || typeof form.enabled !== 'boolean' || form.monthlyDay !== 'last' && (typeof form.monthlyDay !== 'number' || !Number.isInteger(form.monthlyDay)) || draft.taskId !== undefined && typeof draft.taskId !== 'string') return
+  if (form.name.length > 80 || form.prompt.length > 6000 || !AUTOMATION_FREQUENCIES.some(([value]) => value === form.frequency) || !['default', 'auto-approve', 'full'].includes(form.permissionMode) || !isThinkingLevel(form.thinkingLevel) || !['new-session', 'existing-session'].includes(form.targetType) || !Array.isArray(form.weekdays) || form.weekdays.some(day => !Number.isInteger(day) || day < 0 || day > 6) || typeof form.interval !== 'number' || !Number.isFinite(form.interval) || typeof form.validityEnabled !== 'boolean' || typeof form.enabled !== 'boolean' || form.monthlyDay !== 'last' && (typeof form.monthlyDay !== 'number' || !Number.isInteger(form.monthlyDay)) || draft.taskId !== undefined && typeof draft.taskId !== 'string') return
   return { ...(draft.taskId ? { taskId: draft.taskId } : {}), form: { ...form }, baseline: draft.baseline }
 }

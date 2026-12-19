@@ -273,13 +273,51 @@ describe('real custom Agent settings controls', () => {
   it('offers reasoning levels only for capable models and retains the inherited model fallback if loading fails', async () => {
     const view = setup(); await drain(); await view.click('新建子智能体'); await view.input('子智能体名称', 'plain-helper'); await view.input('子智能体用途说明', '检查'); await view.input('子智能体系统指令', '检查代码')
     await view.change('子智能体模型', JSON.stringify(['provider-a', 'plain']))
-    expect(view.find(node => node.type === 'ElOption' && node.props.value === 'high').props.disabled).toBe(true)
+    const collect = (node: VueTestNode): VueTestNode[] => [node, ...node.children.flatMap(collect)]
+    expect(collect(view.find(node => node.props['aria-label'] === '子智能体推理强度')).filter(node => node.type === 'ElOption').map(node => node.props.value)).toEqual(['inherit'])
     await view.change('子智能体推理强度', 'high')
     expect(view.find(node => node.props['aria-label'] === '子智能体推理强度').props['model-value']).toBe('inherit')
     host.api.listModelProviders.mockRejectedValueOnce(new Error('宿主不可用')); await view.click('重新加载子智能体模型')
     expect(view.text()).toContain('无法加载模型：宿主不可用')
     await view.change('子智能体模型', 'inherit'); await view.click('保存子智能体')
     expect(host.api.userAgents.save.mock.calls[0][0].source).not.toContain('modelSelection:')
+  })
+
+  it('renders imported efforts dynamically and resolves model switches without exposing unsupported levels', async () => {
+    const fixed = { id: 'fixed', enabled: true, reasoning: true, efforts: ['high'], contextWindow: 32768 }
+    const extended = { id: 'extended', enabled: true, reasoning: true, efforts: ['none', 'low', 'high', 'max', 'ultra'], contextWindow: 32768 }
+    host.api.listModelProviders.mockResolvedValue([{ ...provider, models: [...provider.models, fixed, extended] }])
+    host.api.userAgents.list.mockResolvedValue([])
+    const view = setup(); await drain(); await view.click('新建子智能体')
+    await view.input('子智能体名称', 'effort-helper'); await view.input('子智能体用途说明', '检查档位'); await view.input('子智能体系统指令', '检查代码')
+    await view.change('子智能体模型', JSON.stringify(['provider-a', 'fixed']))
+    const collect = (node: VueTestNode): VueTestNode[] => [node, ...node.children.flatMap(collect)]
+    const efforts = (label: string) => collect(view.find(node => node.props['aria-label'] === label)).filter(node => node.type === 'ElOption')
+    expect(efforts('子智能体推理强度').map(node => node.props.value)).toEqual(['inherit', 'high'])
+    await view.change('子智能体推理强度', 'high')
+    await view.change('子智能体模型', JSON.stringify(['provider-a', 'extended']))
+    expect(view.find(node => node.props['aria-label'] === '子智能体推理强度').props['model-value']).toBe('high')
+    expect(efforts('子智能体推理强度').filter(node => node.props.value !== 'inherit').map(node => [node.props.value, node.props.label])).toEqual([
+      ['none', '关闭'], ['low', '低'], ['high', '高'], ['max', '最大'], ['ultra', '极限'],
+    ])
+    await view.change('子智能体推理强度', 'ultra')
+    await view.change('子智能体模型', JSON.stringify(['provider-a', 'fixed']))
+    expect(view.find(node => node.props['aria-label'] === '子智能体推理强度').props['model-value']).toBe('high')
+    await view.click('保存子智能体')
+    const payload = host.api.userAgents.save.mock.calls[0][0], header = /^---\n([\s\S]*?)\n---\n/.exec(payload.source)!
+    expect(parseYaml(header[1])).toMatchObject({ modelSelection: { providerId: 'provider-a', modelId: 'fixed', thinkingLevel: 'high' } })
+  })
+
+  it('reports a saved effort that is no longer offered by the configured model', async () => {
+    const target = { kind: 'builtin', name: 'tester' }
+    host.api.listModelProviders.mockResolvedValue([{ ...provider, models: [...provider.models, { id: 'fixed', enabled: true, reasoning: true, efforts: ['high'], contextWindow: 32768 }] }])
+    host.api.agentModels.list.mockResolvedValue([{ target, modelSelection: { providerId: 'provider-a', modelId: 'fixed', thinkingLevel: 'medium' } }])
+    const view = setup(); await drain()
+    expect(view.text()).toContain('此模型不支持所选推理强度')
+    await view.change('tester 推理强度', 'medium')
+    expect(host.api.agentModels.set).not.toHaveBeenCalled()
+    await view.change('tester 推理强度', 'high')
+    expect(host.api.agentModels.set).toHaveBeenLastCalledWith({ target, modelSelection: { providerId: 'provider-a', modelId: 'fixed', thinkingLevel: 'high' } })
   })
 })
 

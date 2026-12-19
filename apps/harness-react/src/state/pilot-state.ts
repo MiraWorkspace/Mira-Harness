@@ -19,6 +19,7 @@ import type { HarnessArchivedSnapshot, HarnessArchivedDeletionResult } from '../
 import type { HarnessSideConversationInput } from '../../../../src/config/harness'
 import type { MiraBrowserPickResult } from '../../../../src/platform/miraBrowserPicker'
 import { getMiraGoalStatusLabel, parseMiraGoalCommand, type HarnessGoal } from '../../../../src/config/miraGoals'
+import { isThinkingLevel, preferredModelThinkingLevel } from '../../../../src/config/modelEfforts'
 
 export interface PilotBrowserEvent { sessionId: string; browserId?: string; url: string; title?: string; ready?: boolean; canGoBack: boolean; canGoForward: boolean; loading: boolean; error?: string; errorCode?: number; faviconUrl?: string | null }
 export interface PilotWorkspaceFileEvent { sessionId: string; watchId: string; directory: string; paths: string[]; error?: string }
@@ -443,9 +444,12 @@ export class PilotController {
     const { providerId, modelId, thinkingLevel } = value as Record<string, unknown>
     if (typeof providerId !== 'string' || !providerId.trim() || providerId.length > 128 || providerId.includes('\0')
       || typeof modelId !== 'string' || !modelId.trim() || modelId.length > 128 || modelId.includes('\0')) return undefined
-    if (thinkingLevel !== undefined && thinkingLevel !== 'off' && thinkingLevel !== 'low' && thinkingLevel !== 'medium' && thinkingLevel !== 'high') return undefined
-    if (!providers.some(provider => provider.id === providerId && isModelProviderAvailable(provider) && provider.models.some(model => model.id === modelId && model.enabled))) return undefined
-    return { providerId, modelId, ...(thinkingLevel === undefined ? {} : { thinkingLevel }) }
+    if (thinkingLevel !== undefined && !isThinkingLevel(thinkingLevel)) return undefined
+    const model = providers.find(provider => provider.id === providerId && isModelProviderAvailable(provider))
+      ?.models.find(item => item.id === modelId && item.enabled)
+    if (!model) return undefined
+    const selected = preferredModelThinkingLevel(model, thinkingLevel)
+    return { providerId, modelId, ...(selected ? { thinkingLevel: selected } : {}) }
   }
   async start() {
     this.unsubscribe = this.host.onEvent(this.handleEvent)
@@ -462,7 +466,7 @@ export class PilotController {
         this.host.getPreference ? this.host.getPreference('active-session').catch(() => undefined) : Promise.resolve(undefined),
       ])
       if (this.disposed) return
-      this.defaultSelection = this.availableSelection(storedSelection, providers) ?? available[0]
+      this.defaultSelection = this.availableSelection(storedSelection, providers) ?? this.availableSelection(available[0], providers) ?? available[0]
       this.applySessionList(sessions, runningRevision, unreadRevision)
       this.update({ projects, providers, selection: this.defaultSelection })
       if (this.sideSession) { await this.open(this.sideSession.sessionId); return }
