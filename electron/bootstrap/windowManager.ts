@@ -25,6 +25,12 @@ export interface WindowManagerOptions {
 let tray: Tray | null = null
 let windowManagerOptions: WindowManagerOptions | undefined
 
+function miraIconPath() {
+  return app.isPackaged && process.resourcesPath
+    ? join(process.resourcesPath, 'app.asar.unpacked/src/asset/mira.ico')
+    : join(__dirname, '../../src/asset/mira.ico')
+}
+
 function notifyWorkbenchNewTab(guest: Electron.WebContents, url: string) {
   void guest.hostWebContents?.executeJavaScript(`window.postMessage(${JSON.stringify({ type: 'mira:workbench-open-tab', url })}, '*')`).catch(() => undefined)
 }
@@ -51,7 +57,7 @@ export function showMainWindow() {
 
 export function setupWindowsTray() {
   if (process.platform !== 'win32') return
-  const trayIcon = nativeImage.createFromPath(join(__dirname, '../../src/asset/mira.ico'))
+  const trayIcon = nativeImage.createFromPath(miraIconPath())
   if (trayIcon.isEmpty()) return
   tray = new Tray(trayIcon)
   tray.setToolTip('Mira')
@@ -148,6 +154,7 @@ export function createMainWindow(options: WindowManagerOptions) {
     show: false,
     backgroundColor: '#f7f7f8',
     frame: !isWindows,
+    ...(isWindows ? { icon: miraIconPath() } : {}),
     titleBarStyle: isMac ? 'hiddenInset' : (isWindows ? 'hidden' : 'default'),
     ...(isMac ? { trafficLightPosition: miraTrafficLightPosition(1.1 ** miraZoomLevel(options.getDesktopZoomLevel?.())) } : {}),
     webPreferences: { preload: join(__dirname, '../preload/preload.mjs'), contextIsolation: true, nodeIntegration: false, sandbox: false, webviewTag: true, zoomFactor: 1.1 ** miraZoomLevel(options.getDesktopZoomLevel?.()) },

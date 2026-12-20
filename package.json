@@ -46,6 +46,7 @@
     },
     "asar": true,
     "asarUnpack": [
+      "src/asset/mira.ico",
       "node_modules/sharp/**",
       "node_modules/@img/**"
     ],
