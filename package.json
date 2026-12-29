@@ -35,9 +35,11 @@
     "productName": "Mira",
     "icon": "src/asset/mira.icns",
     "win": {
+      "appId": "com.tuyn53.mira.windows",
       "icon": "src/asset/mira.ico"
     },
     "nsis": {
+      "guid": "ce7cc8eb-6a29-5ca5-8f07-de4c46da180f",
       "oneClick": false,
       "perMachine": true,
       "allowElevation": true,

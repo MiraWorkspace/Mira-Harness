@@ -30,6 +30,7 @@ import { isWorkbenchId, markLegacyDataCleared, WORKBENCH_LEGACY_CLEARED_KEY } fr
 import { miraHome } from './bootstrap/miraHome'
 import { MiraAppUpdater } from './services/appUpdater'
 import { registerUpdaterIpc } from './ipc/updaterIpc'
+import { build } from '../package.json'
 
 const keepAwake = new AutomationKeepAwake(powerSaveBlocker)
 let keepAwakeTimer: ReturnType<typeof setInterval> | undefined
@@ -97,7 +98,7 @@ app.whenReady().then(async () => {
   registerNotificationIpc(notifications)
   registerUpdaterIpc(appUpdater)
   appUpdater.reconfigure(services.database.getSnapshot().preferences)
-  if (process.platform === 'win32') app.setAppUserModelId('com.tuyn53.mira')
+  if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? build.win.appId : build.appId)
   let remoteOwner: import('electron').WebContents | undefined
   const remoteHarness = createRemoteHarness(services.database, services.harnessRuntime, () => {
     if (!remoteOwner || remoteOwner.isDestroyed()) throw new Error('电脑窗口已关闭，请重新开启远程控制')
